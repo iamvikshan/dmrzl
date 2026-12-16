@@ -18,7 +18,7 @@
   "dependencies": {
     "@dmrzl/core": "workspace:*",
     "axios": "^1.22.0",
-    "inquirer": "14.3.2"
+    "inquirer": "16.0.0"
   },
   "devDependencies": {
     "bun-types": "^1.4.5",
