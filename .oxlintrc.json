@@ -12,7 +12,7 @@
   "ignorePatterns": [
     "node_modules/**",
     "dist/**",
-    ".husky/**",
+    ".githooks/**",
     ".github/**",
     "scripts/hooks/**",
     "*.js",

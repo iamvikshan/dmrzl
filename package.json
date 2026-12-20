@@ -13,16 +13,14 @@
     "test": "bun run --workspaces test",
     "lint": "oxlint",
     "lint:fix": "oxlint --fix",
-    "fmt": "oxfmt --write .",
-    "fmt:check": "oxfmt --check .",
-    "check": "oxlint && oxfmt --check && bun run --workspaces check",
-    "prepare": "test -d .git && husky || true",
+    "fmt": "bun fmt",
+    "fmt:check": "bun fmt --check",
+    "check": "oxlint && bun fmt --check && bun run --workspaces check",
+    "prepare": "test -d .git && git config core.hooksPath .githooks || true",
     "bs": "mkdir -p scripts && curl -sL https://raw.githubusercontent.com/iamvikshan/.github/main/scripts/bootstrap.sh > scripts/bootstrap.sh && chmod +x scripts/bootstrap.sh && scripts/bootstrap.sh"
   },
   "devDependencies": {
     "bun-types": "^1.4.5",
-    "husky": "^9.1.7",
-    "oxfmt": "^0.82.0",
     "oxlint": "^1.97.0",
     "oxlint-tsgolint": "^7.0.2009",
     "typescript": "^7.0.2"
