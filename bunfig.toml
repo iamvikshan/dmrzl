@@ -1,0 +1,13 @@
+[fmt]
+printWidth = 80
+tabWidth = 2
+useTabs = false
+semi = false
+singleQuote = false
+trailingComma = "all"
+bracketSpacing = true
+arrowParens = "avoid"
+proseWrap = "preserve"
+endOfLine = "lf"
+sortPackageJson = true
+ignorePatterns = ["node_modules/", "dist/", "*.lock", ".git/", "CHANGELOG.md"]

@@ -5,11 +5,11 @@ and cross-platform git sync.
 
 ## Tools
 
-| Tool | Status | Description |
-|------|--------|-------------|
-| **nkrn** | Active | Release cleaner. Sweep, burn, decay across GitHub, GitLab, registries. |
-| **whspr** | Planned | R2 backup. Track, launch, retrieve, drift, scavenge. |
-| **rdnt** | Planned | Git sync. Tide, drift, anchor, rift between GitHub and GitLab. |
+| Tool      | Status  | Description                                                            |
+| --------- | ------- | ---------------------------------------------------------------------- |
+| **nkrn**  | Active  | Release cleaner. Sweep, burn, decay across GitHub, GitLab, registries. |
+| **whspr** | Planned | R2 backup. Track, launch, retrieve, drift, scavenge.                   |
+| **rdnt**  | Planned | Git sync. Tide, drift, anchor, rift between GitHub and GitLab.         |
 
 ## Quick Start
 
@@ -55,7 +55,7 @@ bun run --workspaces test
 # Lint (oxlint, type-aware)
 bun run lint
 
-# Format (oxfmt)
+# Format (bun fmt)
 bun run fmt
 ```
 
