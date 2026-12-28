@@ -11,10 +11,14 @@ import type {
 
 /** Format version display name with tag/digest and localized date */
 function formatVersionChoice(version: DockerImageVersion): string {
+  const digestPrefix =
+    version.digest && version.digest.length > 0
+      ? version.digest.substring(0, 12)
+      : undefined
   const identifier =
     version.tags.length > 0
       ? version.tags.join(", ")
-      : (version.digest?.substring(0, 12) ?? version.id)
+      : (digestPrefix ?? version.id)
   const date = version.created_at
     ? new Date(version.created_at).toLocaleDateString()
     : "unknown date"

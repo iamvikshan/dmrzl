@@ -242,9 +242,14 @@ export async function fetchDockerImageVersions(
     if (
       registry === "gitlab" &&
       apis.gitlabRegistryApi &&
-      config.docker.gitlabProject &&
-      image.id !== undefined
+      config.docker.gitlabProject
     ) {
+      if (image.id === undefined) {
+        console.error(
+          ` Skipping GitLab image ${image.name}: missing repository id`,
+        )
+        return []
+      }
       const repoId = image.id
       const projectId = encodeURIComponent(config.docker.gitlabProject)
       const response = await apis.gitlabRegistryApi.get<GitLabRegistryTag[]>(

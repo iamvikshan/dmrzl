@@ -12,7 +12,8 @@ function formatItemChoice(
   type: "releases" | "tags",
 ): string {
   if (type === "releases" && "tag_name" in item) {
-    return `${item.tag_name} - ${item.name ?? "No title"}`
+    const title = item.name && item.name.length > 0 ? item.name : "No title"
+    return `${item.tag_name} - ${title}`
   }
   return item.name ?? ""
 }
