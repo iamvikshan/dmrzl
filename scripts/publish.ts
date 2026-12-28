@@ -50,7 +50,7 @@ function err(msg: string): never {
 }
 
 function run(cmd: string[], opts?: { cwd?: string }): string {
-  const proc = Bun.spawnSync(cmd, { cwd: opts?.cwd })
+  const proc = Bun.spawnSync(cmd, opts?.cwd ? { cwd: opts.cwd } : {})
   if (!proc.success) {
     err(`${cmd[0]} failed: ${proc.stderr.toString()}`)
   }
@@ -133,12 +133,7 @@ function resolveLatestTag(pkg: PackageConfig): {
     : []
   // Prefer the highest stable (non-prerelease) tag; fall back to highest overall
   const stableTags = tags.filter((t) => /-v\d+\.\d+\.\d+$/.test(t))
-  const tag =
-    stableTags.length > 0
-      ? stableTags[0]
-      : tags.length > 0
-        ? tags[0]
-        : `${pkg.name}-v0.0.0`
+  const tag = stableTags[0] ?? tags[0] ?? `${pkg.name}-v0.0.0`
   const suggested = nextPatch(tag.replace(`${pkg.name}-`, ""))
   return { tag, suggested }
 }

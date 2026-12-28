@@ -1,6 +1,21 @@
 import inquirer from "inquirer"
 
-import { GitHubRelease, GitHubTag, GitLabRelease, GitLabTag } from "../types"
+import type {
+  GitHubRelease,
+  GitHubTag,
+  GitLabRelease,
+  GitLabTag,
+} from "../types"
+
+function formatItemChoice(
+  item: GitHubRelease | GitHubTag | GitLabRelease | GitLabTag,
+  type: "releases" | "tags",
+): string {
+  if (type === "releases" && "tag_name" in item) {
+    return `${item.tag_name} - ${item.name ?? "No title"}`
+  }
+  return item.name ?? ""
+}
 
 /** Step 3: Select specific releases or tags to delete */
 export async function selectItems<
@@ -12,14 +27,11 @@ export async function selectItems<
   }
 
   const choices = items.map((item) => ({
-    name:
-      type === "releases"
-        ? `${(item as GitHubRelease | GitLabRelease).tag_name} - ${(item as GitHubRelease | GitLabRelease).name || "No title"}`
-        : (item as GitHubTag | GitLabTag).name,
+    name: formatItemChoice(item, type),
     value: item,
   }))
 
-  const { selected } = await inquirer.prompt([
+  const { selected } = await inquirer.prompt<{ selected: T[] }>([
     {
       type: "checkbox",
       name: "selected",

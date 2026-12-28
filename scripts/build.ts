@@ -91,7 +91,9 @@ function buildMain() {
   }
 
   const packages = targetPkg
-    ? [BUILD_PACKAGES[targetPkg]].filter(Boolean)
+    ? [BUILD_PACKAGES[targetPkg]].filter(
+        (pkg): pkg is BuildPackageConfig => pkg !== undefined,
+      )
     : Object.values(BUILD_PACKAGES)
 
   if (packages.length === 0) {

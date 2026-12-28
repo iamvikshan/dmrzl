@@ -37,11 +37,11 @@ describe("groupImagesByName", () => {
 
     const groups = groupImagesByName(images)
     expect(groups).toHaveLength(1)
-    expect(groups[0].baseName).toBe("myapp")
-    expect(groups[0].registries.ghcr).toBeDefined()
-    expect(groups[0].registries.gitlab).toBeDefined()
-    expect(groups[0].registries.dockerHub).toBeUndefined()
-    expect(groups[0].totalVersions).toBe(3)
+    expect(groups[0]?.baseName).toBe("myapp")
+    expect(groups[0]?.registries.ghcr).toBeDefined()
+    expect(groups[0]?.registries.gitlab).toBeDefined()
+    expect(groups[0]?.registries.dockerHub).toBeUndefined()
+    expect(groups[0]?.totalVersions).toBe(3)
   })
 
   test("keeps different images separate", () => {
@@ -70,8 +70,8 @@ describe("groupImagesByName", () => {
     }
 
     const groups = groupImagesByName(images)
-    expect(groups[0].baseName).toBe("alpha")
-    expect(groups[1].baseName).toBe("zebra")
+    expect(groups[0]?.baseName).toBe("alpha")
+    expect(groups[1]?.baseName).toBe("zebra")
   })
 
   test("handles empty inputs", () => {

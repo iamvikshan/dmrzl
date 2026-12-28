@@ -1,6 +1,6 @@
 import axios from "axios"
 
-import { APIs, Config, GitLabRelease, GitLabTag } from "../types"
+import type { APIs, Config, GitLabRelease, GitLabTag } from "../types"
 
 /** Create GitLab API client */
 export function createGitLabApi(config: Config) {
@@ -41,14 +41,14 @@ export async function deleteGitlabItems(
     `${config.gitlab.owner}/${config.gitlab.repo}`,
   )
 
-  for (const release of items.releases || []) {
+  for (const release of items.releases ?? []) {
     await gitlabApi.delete(
       `/projects/${projectId}/releases/${release.tag_name}`,
     )
     console.log(` Deleted GitLab release: ${release.tag_name}`)
   }
 
-  for (const tag of items.tags || []) {
+  for (const tag of items.tags ?? []) {
     await gitlabApi.delete(`/projects/${projectId}/repository/tags/${tag.name}`)
     console.log(` Deleted GitLab tag: ${tag.name}`)
   }
