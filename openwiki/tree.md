@@ -63,7 +63,6 @@ below is the directory tree of tracked files in this repository.
 |   |   |   |   `-- types.ts
 |   |   |   `-- index.ts
 |   |   |-- package.json
-|   |   |-- README.md
 |   |   `-- tsconfig.json
 |   |-- rdnt/
 |   |   |-- src/

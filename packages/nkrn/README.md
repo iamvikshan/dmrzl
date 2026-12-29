@@ -84,17 +84,19 @@ precedence):
 `GITHUB_TOKEN` (the default GitHub Actions runner token) is intentionally
 ignored to avoid CI permission surprises. use `GH_TOKEN` instead.
 
-| variable                    | required for             | notes                                                   |
-| --------------------------- | ------------------------ | ------------------------------------------------------- |
-| `GH_TOKEN`                  | GitHub / GHCR            | PAT with `repo`, `read:packages`, and `delete:packages` |
-| `GH_OWNER`                  | GitHub / GHCR            | GitHub username or org (falls back to `GL_OWNER`)       |
-| `GH_REPO`                   | GitHub                   | repository name (falls back to `GL_REPO`)               |
-| `GL_TOKEN` / `GITLAB_TOKEN` | GitLab / GitLab Registry | PAT with `api` scope                                    |
-| `GL_OWNER`                  | GitLab                   | GitLab namespace (falls back to `GH_OWNER`)             |
-| `GL_REPO`                   | GitLab                   | GitLab repository name (falls back to `GH_REPO`)        |
-| `GL_PROJECT`                | GitLab Registry          | GitLab project ID or URL-encoded path                   |
-| `DOCKERHUB_TOKEN`           | Docker Hub               | Docker Hub access token with write permissions          |
-| `DOCKER_HUB_USERNAME`       | Docker Hub               | Docker Hub username                                     |
+| variable                    | required for             | notes                                                                                                     |
+| --------------------------- | ------------------------ | --------------------------------------------------------------------------------------------------------- |
+| `GH_TOKEN`                  | GitHub / GHCR            | PAT with `repo`, `read:packages`, and `delete:packages`                                                   |
+| `GH_OWNER`                  | GitHub / GHCR            | GitHub username (GHCR supports user accounts only; orgs work for releases/tags; falls back to `GL_OWNER`) |
+| `GH_REPO`                   | GitHub                   | repository name (falls back to `GL_REPO`)                                                                 |
+| `GHCR_PACKAGE`              | GHCR (optional)          | optional GHCR container package name filter                                                               |
+| `GL_TOKEN` / `GITLAB_TOKEN` | GitLab / GitLab Registry | PAT with `api` scope                                                                                      |
+| `GL_OWNER`                  | GitLab                   | GitLab namespace (falls back to `GH_OWNER`)                                                               |
+| `GL_REPO`                   | GitLab                   | GitLab repository name (falls back to `GH_REPO`)                                                          |
+| `GL_PROJECT`                | GitLab Registry          | GitLab project ID or full raw path (e.g. `group/subgroup/project`; URL-encoded automatically)             |
+| `DOCKERHUB_TOKEN`           | Docker Hub               | Docker Hub access token with write permissions                                                            |
+| `DOCKER_HUB_USERNAME`       | Docker Hub               | Docker Hub username                                                                                       |
+| `DOCKER_HUB_REPO`           | Docker Hub (optional)    | optional Docker Hub repository filter                                                                     |
 
 ## development
 
@@ -111,4 +113,5 @@ bun run build:nkrn
 
 ## license
 
-MIT
+[MIT + No Capture License (MITNC-1.1)](https://github.com/iamvikshan/dmrzl/blob/main/LICENSE)
+(`LicenseRef-MITNC-1.1`).

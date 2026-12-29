@@ -1,7 +1,8 @@
 {
   "name": "@dmrzl/nkrn",
   "version": "1.0.3",
-  "description": "Release cleaner — sweep, burn, decay across GitHub, GitLab, registries",
+  "description": "Release cleaner \u2014 sweep, burn, decay across GitHub, GitLab, registries",
+  "license": "LicenseRef-MITNC-1.1",
   "bin": {
     "nkrn": "./src/index.ts"
   },

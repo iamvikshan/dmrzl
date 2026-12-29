@@ -21,6 +21,12 @@ describe("extractBaseName", () => {
   test("returns full name when no slashes", () => {
     expect(extractBaseName("myapp")).toBe("myapp")
   })
+
+  test("falls back to full name on trailing slash, empty string, or bare slash", () => {
+    expect(extractBaseName("user/image/")).toBe("user/image/")
+    expect(extractBaseName("")).toBe("")
+    expect(extractBaseName("/")).toBe("/")
+  })
 })
 
 describe("groupImagesByName", () => {

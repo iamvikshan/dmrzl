@@ -1,16 +1,19 @@
 import type { DockerImage, ImageGroup } from "../types"
 
 /**
- * Extract base image name from full registry path Examples:
+ * Extract base image name from a full registry path.
  *
- * - Ghcr.io/user/gitpod-bun -> gitpod-bun
- * - Registry.gitlab.com/user/project/gitpod-bun -> gitpod-bun
- * - User/gitpod-bun -> gitpod-bun
- * - Devcontainers/bun-node -> bun-node
+ * Examples:
+ *
+ * - `ghcr.io/user/gitpod-bun` -> `gitpod-bun`
+ * - `registry.gitlab.com/user/project/gitpod-bun` -> `gitpod-bun`
+ * - `user/gitpod-bun` -> `gitpod-bun`
+ * - `devcontainers/bun-node` -> `bun-node`
  */
 export function extractBaseName(fullName: string): string {
   const parts = fullName.split("/")
-  return parts[parts.length - 1] ?? fullName
+  const last = parts.at(-1)
+  return last && last.length > 0 ? last : fullName
 }
 
 function addImagesToGroupMap(
