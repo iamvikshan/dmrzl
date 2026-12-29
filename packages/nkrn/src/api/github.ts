@@ -1,6 +1,6 @@
 import axios from "axios"
 
-import { APIs, Config, GitHubRelease, GitHubTag } from "../types"
+import type { APIs, Config, GitHubRelease, GitHubTag } from "../types"
 
 /** Create GitHub API client */
 export function createGitHubApi(config: Config) {
@@ -40,12 +40,12 @@ export async function deleteGithubItems(
 ) {
   const { owner, repo } = config.github
 
-  for (const release of items.releases || []) {
+  for (const release of items.releases ?? []) {
     await githubApi.delete(`/repos/${owner}/${repo}/releases/${release.id}`)
     console.log(` Deleted GitHub release: ${release.tag_name}`)
   }
 
-  for (const tag of items.tags || []) {
+  for (const tag of items.tags ?? []) {
     await githubApi.delete(`/repos/${owner}/${repo}/git/refs/tags/${tag.name}`)
     console.log(` Deleted GitHub tag: ${tag.name}`)
   }

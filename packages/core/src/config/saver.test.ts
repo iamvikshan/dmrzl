@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test"
-import { mkdir, mkdtemp, readFile, unlink, writeFile } from "node:fs/promises"
+import { mkdtemp, readFile, unlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -27,7 +27,7 @@ describe("saveConfig", () => {
     try {
       await unlink(testRcPath)
     } catch {
-      // file might not exist, that's fine
+      // INTENTIONAL: temp rc file may not exist during test teardown
     }
   })
 

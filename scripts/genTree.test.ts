@@ -9,6 +9,7 @@ describe("genTree", () => {
       ".github/workflows/ci.yml",
       "openwiki/tree.md",
       "README.md",
+      "packages/nkrn/README.md",
       "AGENTS.md",
       "LICENSE",
       "apps/cli/src/index.ts",

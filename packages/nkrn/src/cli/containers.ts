@@ -1,7 +1,7 @@
 import inquirer from "inquirer"
 
 import { deleteDockerImages, fetchDockerImageVersions } from "../api"
-import {
+import type {
   APIs,
   Config,
   DockerImageVersion,
@@ -11,10 +11,14 @@ import {
 
 /** Format version display name with tag/digest and localized date */
 function formatVersionChoice(version: DockerImageVersion): string {
+  const digestPrefix =
+    version.digest && version.digest.length > 0
+      ? version.digest.substring(0, 12)
+      : undefined
   const identifier =
-    version.tags && version.tags.length > 0
+    version.tags.length > 0
       ? version.tags.join(", ")
-      : version.digest?.substring(0, 12) || version.id
+      : (digestPrefix ?? version.id)
   const date = version.created_at
     ? new Date(version.created_at).toLocaleDateString()
     : "unknown date"
@@ -30,8 +34,8 @@ export async function selectImageGroups(
     return []
   }
 
-  const choices = groups.map((group) => {
-    const registries = []
+  const choices = groups.map((group, index) => {
+    const registries: string[] = []
     if (group.registries.ghcr) registries.push("GHCR")
     if (group.registries.gitlab) registries.push("GitLab")
     if (group.registries.dockerHub) registries.push("Docker Hub")
@@ -39,16 +43,11 @@ export async function selectImageGroups(
     return {
       name: `${group.baseName} (${registries.join(", ")}) - ${group.totalVersions} total versions`,
       value: group,
-      checked: true,
+      checked: index === 0,
     }
   })
 
-  // Set only first as checked
-  if (choices.length > 0) {
-    choices.forEach((c, i) => (c.checked = i === 0))
-  }
-
-  const { selected } = await inquirer.prompt([
+  const { selected } = await inquirer.prompt<{ selected: ImageGroup[] }>([
     {
       type: "checkbox",
       name: "selected",
@@ -60,6 +59,33 @@ export async function selectImageGroups(
   ])
 
   return selected
+}
+
+async function promptRegistryVersions(
+  label: string,
+  baseName: string,
+  versions: DockerImageVersion[],
+): Promise<DockerImageVersion[]> {
+  if (versions.length === 0) return []
+
+  const versionChoices = versions.map((version) => ({
+    name: formatVersionChoice(version),
+    value: version,
+  }))
+
+  const { selectedVersions } = await inquirer.prompt<{
+    selectedVersions: DockerImageVersion[]
+  }>([
+    {
+      type: "checkbox",
+      name: "selectedVersions",
+      message: ` [${label}] Select versions of "${baseName}" to delete:`,
+      choices: versionChoices,
+      pageSize: 15,
+    },
+  ])
+
+  return selectedVersions
 }
 
 /** Select versions for an image group across all registries */
@@ -77,7 +103,6 @@ export async function selectVersionsForGroup(
     dockerHub: [],
   }
 
-  // GHCR versions
   if (group.registries.ghcr) {
     console.log(`\n Fetching GHCR versions...`)
     const versions = await fetchDockerImageVersions(
@@ -86,28 +111,13 @@ export async function selectVersionsForGroup(
       "ghcr",
       group.registries.ghcr,
     )
-
-    if (versions.length > 0) {
-      const versionChoices = versions.map((version: DockerImageVersion) => ({
-        name: formatVersionChoice(version),
-        value: version,
-      }))
-
-      const { selectedVersions } = await inquirer.prompt([
-        {
-          type: "checkbox",
-          name: "selectedVersions",
-          message: ` [GHCR] Select versions of "${group.baseName}" to delete:`,
-          choices: versionChoices,
-          pageSize: 15,
-        },
-      ])
-
-      selection.ghcr = selectedVersions
-    }
+    selection.ghcr = await promptRegistryVersions(
+      "GHCR",
+      group.baseName,
+      versions,
+    )
   }
 
-  // GitLab Registry versions
   if (group.registries.gitlab) {
     console.log(`\n Fetching GitLab Registry versions...`)
     const versions = await fetchDockerImageVersions(
@@ -116,28 +126,13 @@ export async function selectVersionsForGroup(
       "gitlab",
       group.registries.gitlab,
     )
-
-    if (versions.length > 0) {
-      const versionChoices = versions.map((version: DockerImageVersion) => ({
-        name: formatVersionChoice(version),
-        value: version,
-      }))
-
-      const { selectedVersions } = await inquirer.prompt([
-        {
-          type: "checkbox",
-          name: "selectedVersions",
-          message: ` [GitLab] Select versions of "${group.baseName}" to delete:`,
-          choices: versionChoices,
-          pageSize: 15,
-        },
-      ])
-
-      selection.gitlab = selectedVersions
-    }
+    selection.gitlab = await promptRegistryVersions(
+      "GitLab",
+      group.baseName,
+      versions,
+    )
   }
 
-  // Docker Hub versions
   if (group.registries.dockerHub) {
     console.log(`\n Fetching Docker Hub versions...`)
     const versions = await fetchDockerImageVersions(
@@ -146,25 +141,11 @@ export async function selectVersionsForGroup(
       "dockerhub",
       group.registries.dockerHub,
     )
-
-    if (versions.length > 0) {
-      const versionChoices = versions.map((version: DockerImageVersion) => ({
-        name: formatVersionChoice(version),
-        value: version,
-      }))
-
-      const { selectedVersions } = await inquirer.prompt([
-        {
-          type: "checkbox",
-          name: "selectedVersions",
-          message: ` [Docker Hub] Select versions of "${group.baseName}" to delete:`,
-          choices: versionChoices,
-          pageSize: 15,
-        },
-      ])
-
-      selection.dockerHub = selectedVersions
-    }
+    selection.dockerHub = await promptRegistryVersions(
+      "Docker Hub",
+      group.baseName,
+      versions,
+    )
   }
 
   return selection
@@ -188,16 +169,16 @@ export async function confirmAndDeleteGroup(
 
   console.log(`\n Summary for "${selection.baseName}":`)
   if (selection.ghcr.length > 0) {
-    console.log(` • GHCR: ${selection.ghcr.length} versions`)
+    console.log(` - GHCR: ${selection.ghcr.length} versions`)
   }
   if (selection.gitlab.length > 0) {
-    console.log(` • GitLab: ${selection.gitlab.length} versions`)
+    console.log(` - GitLab: ${selection.gitlab.length} versions`)
   }
   if (selection.dockerHub.length > 0) {
-    console.log(` • Docker Hub: ${selection.dockerHub.length} versions`)
+    console.log(` - Docker Hub: ${selection.dockerHub.length} versions`)
   }
 
-  const { confirm } = await inquirer.prompt([
+  const { confirm } = await inquirer.prompt<{ confirm: boolean }>([
     {
       type: "confirm",
       name: "confirm",
@@ -211,7 +192,6 @@ export async function confirmAndDeleteGroup(
     return
   }
 
-  // Perform deletion
   await deleteDockerImages(apis, config, {
     ghcr: selection.ghcr,
     gitlab: selection.gitlab,

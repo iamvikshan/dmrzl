@@ -13,11 +13,6 @@
     ".githooks/**",
     ".github/**",
     "openwiki/**",
-    // Temporary until stacked PR #130 clears legacy core/nkrn/scripts lint debt
-    "packages/core/**",
-    "packages/nkrn/**",
-    "scripts/build.ts",
-    "scripts/publish.ts",
     "*.js",
     "*.mjs",
   ],

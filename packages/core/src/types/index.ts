@@ -1,4 +1,4 @@
-import { AxiosInstance } from "axios"
+import type { AxiosInstance } from "axios"
 
 export type Config = {
   github: { token: string; owner: string; repo: string }
@@ -48,6 +48,7 @@ export type DockerImageVersion = {
   created_at?: string
   size?: number
   package_name?: string
+  repository_id?: number | string
 }
 
 export type ImageGroup = {

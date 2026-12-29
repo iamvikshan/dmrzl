@@ -1,4 +1,4 @@
-import { APIs, Config } from "../types"
+import type { APIs, Config } from "../types"
 import { createDockerApis } from "./docker"
 import { createGitHubApi } from "./github"
 import { createGitLabApi } from "./gitlab"

@@ -7,7 +7,7 @@
 import { mkdirSync } from "node:fs"
 
 const IGNORED_PATH =
-  /^(?:\.github\/|\.devcontainer\/|\.agents\/|\.githooks\/|\.husky\/|\.vscode\/|\.qodo\/|openwiki\/|CHANGELOG\.md$|AGENTS\.md$|README\.md$|LICENSE$|\.ox|\.lint|\.git)/
+  /^(?:\.github\/|\.devcontainer\/|\.agents\/|\.githooks\/|\.husky\/|\.vscode\/|\.qodo\/|openwiki\/|\.ox|\.lint|\.git)|(?:^|\/)(?:README|CHANGELOG|AGENTS)\.md$|(?:^|\/)LICENSE$/
 
 type TreeNode = { children: Map<string, TreeNode> }
 

@@ -64,11 +64,9 @@ and terminal-native (4-5 chars).
 ### strict TypeScript and type safety
 
 - root `tsconfig.json` enforces `strict`, `noImplicitOverride`,
-  `noImplicitReturns`, and `noFallthroughCasesInSwitch`.
-- new and migrated packages (`packages/rdnt`, `packages/whspr`) additionally
-  enforce `exactOptionalPropertyTypes`, `noUncheckedIndexedAccess`, and
-  `verbatimModuleSyntax`. adopt these in `packages/core` and `packages/nkrn`
-  when those packages are refactored.
+  `noImplicitReturns`, `noFallthroughCasesInSwitch`,
+  `exactOptionalPropertyTypes`, `noUncheckedIndexedAccess`, and
+  `verbatimModuleSyntax` across all workspaces.
 - zero unsafe casts (`as any`, `as unknown as`, `as never`, `@ts-ignore`, or
   unreasoned `@ts-expect-error`). fix the real type boundary or validate
   external data with `zod`.
