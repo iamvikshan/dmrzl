@@ -35,20 +35,20 @@ in interactive mode.
 
 ```bash
 bun install
-cd packages/nkrn && bun src/index.ts
+bun packages/nkrn/src/index.ts
 ```
 
 ### run via unified dispatcher
 
 ```bash
-cd apps/cli && bun src/index.ts nkrn
+bun apps/cli/src/index.ts nkrn
 ```
 
 ### run standalone binary
 
 ```bash
 bun run build:nkrn
-./packages/nkrn/dist/nkrn-linux-x64
+./packages/nkrn/dist/nkrn-linux-x64 # or the binary matching your OS/arch
 ```
 
 prebuilt binaries for Linux (`x64`, `arm64`), macOS (`x64`, `arm64`), and
@@ -100,7 +100,7 @@ ignored to avoid CI permission surprises. use `GH_TOKEN` instead.
 
 ```bash
 # run package tests
-cd packages/nkrn && bun test
+bun run test nkrn
 
 # typecheck, lint, and format from repo root
 bun run check
