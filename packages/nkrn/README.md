@@ -31,9 +31,9 @@ in interactive mode.
 
 ## quick start
 
-the repository-relative examples below require Bun 1.5+ with `bun install` run
-from the repository root (a downloaded standalone binary can run from any
-directory).
+run all repository-relative commands below (install, source, dispatcher, and
+local binary build/run) from the repository root with Bun 1.5+ installed (a
+downloaded standalone binary can run from any directory).
 
 ### run from source
 
