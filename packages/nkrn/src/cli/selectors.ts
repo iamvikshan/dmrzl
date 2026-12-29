@@ -1,9 +1,8 @@
 import inquirer from "inquirer"
+
 import { GitHubRelease, GitHubTag, GitLabRelease, GitLabTag } from "../types"
 
-/**
- * Step 3: Select specific releases or tags to delete
- */
+/** Step 3: Select specific releases or tags to delete */
 export async function selectItems<
   T extends GitHubRelease | GitHubTag | GitLabRelease | GitLabTag,
 >(items: T[], type: "releases" | "tags", platform: string): Promise<T[]> {
@@ -12,7 +11,7 @@ export async function selectItems<
     return []
   }
 
-  const choices = items.map(item => ({
+  const choices = items.map((item) => ({
     name:
       type === "releases"
         ? `${(item as GitHubRelease | GitLabRelease).tag_name} - ${(item as GitHubRelease | GitLabRelease).name || "No title"}`

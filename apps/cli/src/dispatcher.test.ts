@@ -1,4 +1,4 @@
-import { describe, test, expect } from "bun:test"
+import { describe, expect, test } from "bun:test"
 import { join } from "node:path"
 
 const CLI_PATH = join(import.meta.dir, "index.ts")

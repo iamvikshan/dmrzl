@@ -1,6 +1,7 @@
+import { chmod } from "node:fs/promises"
 import { homedir } from "node:os"
 import { join } from "node:path"
-import { chmod } from "node:fs/promises"
+
 import type { PlatformNeeds } from "../types"
 
 export const DEFAULT_RC_PATH = join(homedir(), ".rlscleanerrc")

@@ -1,3 +1,1 @@
-{
-  "extends": ["github>iamvikshan/.github//renovate/typescript"]
-}
+{ "extends": ["github>iamvikshan/.github//renovate/typescript"] }

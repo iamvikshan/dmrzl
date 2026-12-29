@@ -1,0 +1,11 @@
+#!/usr/bin/env sh
+set -e
+
+if [ "${GITHOOKS_SKIP:-}" = "1" ]; then
+  echo "GITHOOKS_SKIP=1; skipping pre-push hooks"
+  exit 0
+fi
+
+echo "Running pre-push affected-domain tests..."
+bun scripts/runTests.ts --affected || exit 1
+echo "Pre-push checks passed successfully."

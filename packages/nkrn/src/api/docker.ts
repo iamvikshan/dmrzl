@@ -1,9 +1,8 @@
 import axios from "axios"
-import { Config, APIs, DockerImage } from "../types"
 
-/**
- * Create Docker registry API clients
- */
+import { APIs, Config, DockerImage } from "../types"
+
+/** Create Docker registry API clients */
 export function createDockerApis(config: Config, apis: APIs): APIs {
   // GHCR API (uses GitHub token)
   if (config.docker.ghcrToken) {
@@ -20,25 +19,19 @@ export function createDockerApis(config: Config, apis: APIs): APIs {
   if (config.docker.gitlabToken) {
     apis.gitlabRegistryApi = axios.create({
       baseURL: "https://gitlab.com/api/v4",
-      headers: {
-        "PRIVATE-TOKEN": config.docker.gitlabToken,
-      },
+      headers: { "PRIVATE-TOKEN": config.docker.gitlabToken },
     })
   }
 
   // Docker Hub API
   if (config.docker.dockerHubToken) {
-    apis.dockerHubApi = axios.create({
-      baseURL: "https://hub.docker.com/v2",
-    })
+    apis.dockerHubApi = axios.create({ baseURL: "https://hub.docker.com/v2" })
   }
 
   return apis
 }
 
-/**
- * Fetch container images from multiple registries
- */
+/** Fetch container images from multiple registries */
 export async function fetchDockerImages(
   apis: APIs,
   config: Config,
@@ -164,9 +157,7 @@ export async function fetchDockerImages(
   return results
 }
 
-/**
- * Fetch versions for a specific Docker image
- */
+/** Fetch versions for a specific Docker image */
 export async function fetchDockerImageVersions(
   apis: APIs,
   config: Config,
@@ -241,17 +232,11 @@ export async function fetchDockerImageVersions(
   return []
 }
 
-/**
- * Delete Docker image versions across registries
- */
+/** Delete Docker image versions across registries */
 export async function deleteDockerImages(
   apis: APIs,
   config: Config,
-  items: {
-    ghcr?: any[]
-    gitlab?: any[]
-    dockerHub?: any[]
-  },
+  items: { ghcr?: any[]; gitlab?: any[]; dockerHub?: any[] },
 ) {
   // Delete GHCR image versions
   if (apis.ghcrApi && items.ghcr && config.docker.ghcrOwner) {

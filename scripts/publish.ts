@@ -1,6 +1,6 @@
 /**
- * nkrn release publisher — interactive, local-first.
- * Usage: bun scripts/publish.ts [--package nkrn]
+ * Nkrn release publisher — interactive, local-first. Usage: bun
+ * scripts/publish.ts [--package nkrn]
  *
  * Requires: gh CLI, clean working tree.
  */
@@ -71,8 +71,8 @@ function ask(message: string, fallback?: string): Promise<string> {
   const label = fallback ? `${message} (${fallback}): ` : `${message}: `
   process.stdout.write(label)
   const buf = Buffer.alloc(1024)
-  return new Promise<string>(resolve => {
-    process.stdin.once("data", data => {
+  return new Promise<string>((resolve) => {
+    process.stdin.once("data", (data) => {
       Buffer.from(data).copy(buf)
       const val = buf.toString("utf8", 0, data.length).trim()
       resolve(val === "" ? (fallback ?? "") : val)
@@ -83,8 +83,8 @@ function ask(message: string, fallback?: string): Promise<string> {
 function confirmAction(message: string): Promise<boolean> {
   process.stdout.write(`${message} [y/N] `)
   const buf = Buffer.alloc(10)
-  return new Promise<boolean>(resolve => {
-    process.stdin.once("data", data => {
+  return new Promise<boolean>((resolve) => {
+    process.stdin.once("data", (data) => {
       Buffer.from(data).copy(buf)
       resolve(buf.toString("utf8", 0, data.length).trim().toLowerCase() === "y")
     })
@@ -132,7 +132,7 @@ function resolveLatestTag(pkg: PackageConfig): {
     ? proc.stdout.toString().trim().split("\n").filter(Boolean)
     : []
   // Prefer the highest stable (non-prerelease) tag; fall back to highest overall
-  const stableTags = tags.filter(t => /-v\d+\.\d+\.\d+$/.test(t))
+  const stableTags = tags.filter((t) => /-v\d+\.\d+\.\d+$/.test(t))
   const tag =
     stableTags.length > 0
       ? stableTags[0]

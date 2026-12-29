@@ -1,29 +1,84 @@
 #!/usr/bin/env sh
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+sh "$REPO_ROOT/.githooks/sentry.sh" || exit $?
 set -e
+
 if [ "${GITHOOKS_SKIP:-}" = "1" ]; then
   echo "GITHOOKS_SKIP=1; skipping pre-commit hooks"
   exit 0
 fi
-sh "$(git rev-parse --show-toplevel)/.githooks/sentry.sh" || exit $?
 
 echo "Running pre-commit checks..."
-bun fmt --staged
 
-LINT_LIST="$(mktemp)"
-trap 'rm -f "$LINT_LIST"' EXIT
+# Normalize relative GIT_DIR / GIT_INDEX_FILE so `bun fmt --staged` resolves
+# the repository reliably inside git hooks.
+if [ -n "${GIT_DIR:-}" ]; then
+  case "$GIT_DIR" in
+    /*) ;;
+    *) export GIT_DIR="$REPO_ROOT/$GIT_DIR" ;;
+  esac
+fi
+if [ -n "${GIT_INDEX_FILE:-}" ]; then
+  case "$GIT_INDEX_FILE" in
+    /*) ;;
+    *) export GIT_INDEX_FILE="$REPO_ROOT/$GIT_INDEX_FILE" ;;
+  esac
+fi
+
+# Format staged files with Bun's native formatter and re-stage them
+bun fmt --staged || exit 1
+
+# Split clean-staged vs partially-staged files so `--fix` + `git add` never
+# stages unrelated unstaged hunks during partial commits (`git add -p`).
+LINT_FIX_LIST="$(mktemp)"
+LINT_CHECK_LIST="$(mktemp)"
+TEST_LIST="$(mktemp)"
+trap 'rm -f "$LINT_FIX_LIST" "$LINT_CHECK_LIST" "$TEST_LIST"' EXIT
 
 git diff --cached --name-only --diff-filter=ACMR | while IFS= read -r file; do
   case "$file" in
-    *.ts|*.tsx|*.mts|*.cts)
-      printf '%s\n' "$file" >> "$LINT_LIST"
+    *.js|*.jsx|*.ts|*.tsx|*.cjs|*.mjs|*.cts|*.mts)
+      if git diff --quiet -- "$file"; then
+        printf '%s\n' "$file" >> "$LINT_FIX_LIST"
+      else
+        printf '%s\n' "$file" >> "$LINT_CHECK_LIST"
+      fi
+      ;;
+  esac
+  case "$file" in
+    *.test.ts|*.test.tsx)
+      printf './%s\n' "$file" >> "$TEST_LIST"
+      ;;
+    *.ts|*.tsx|*.js|*.jsx|*.mts|*.cts|*.mjs|*.cjs)
+      stem="${file%.*}"
+      for ext in test.ts test.tsx; do
+        candidate="${stem}.${ext}"
+        if [ -f "$candidate" ]; then
+          printf './%s\n' "$candidate" >> "$TEST_LIST"
+        fi
+      done
       ;;
   esac
 done
 
-if [ -s "$LINT_LIST" ]; then
-  tr '\n' '\0' < "$LINT_LIST" | xargs -0 ./node_modules/.bin/oxlint || exit 1
+if [ -s "$LINT_FIX_LIST" ]; then
+  tr '\n' '\0' < "$LINT_FIX_LIST" | xargs -0 ./node_modules/.bin/oxlint --fix || exit 1
+  tr '\n' '\0' < "$LINT_FIX_LIST" | xargs -0 git add -- || exit 1
 fi
 
-bun run --workspaces check
-bun run build:all
+if [ -s "$LINT_CHECK_LIST" ]; then
+  tr '\n' '\0' < "$LINT_CHECK_LIST" | xargs -0 ./node_modules/.bin/oxlint || exit 1
+fi
+
+if [ -s "$TEST_LIST" ]; then
+  awk '!seen[$0]++' "$TEST_LIST" | tr '\n' '\0' | xargs -0 bun test || exit 1
+fi
+
+# Run type-checking across all workspaces
+bun run --workspaces check || exit 1
+
+# Regenerate tracked file tree via custom zero-dep script
+bun scripts/genTree.ts || exit 1
+git add openwiki/tree.md
+
 echo "Pre-commit checks passed successfully."

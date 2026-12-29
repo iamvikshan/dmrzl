@@ -5,11 +5,7 @@
   "customizations": {
     "vscode": {
       "settings": {
-        "terminal.integrated.profiles.linux": {
-          "zsh": {
-            "path": "zsh"
-          }
-        },
+        "terminal.integrated.profiles.linux": { "zsh": { "path": "zsh" } },
         "terminal.integrated.defaultProfile.linux": "zsh"
       },
       "extensions": [
@@ -24,9 +20,7 @@
     }
   },
   "features": {
-    "ghcr.io/devcontainers/features/sshd:1": {
-      "version": "latest"
-    }
+    "ghcr.io/devcontainers/features/sshd:1": { "version": "latest" }
   },
 
   "remoteUser": "root",

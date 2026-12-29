@@ -1,9 +1,11 @@
-import inquirer from "inquirer"
 import { homedir } from "node:os"
 import { join } from "node:path"
+
+import inquirer from "inquirer"
+
 import { Config, type PlatformNeeds } from "../types"
-import { saveConfig, DEFAULT_RC_PATH } from "./saver"
 import { validateRequired } from "../validation"
+import { DEFAULT_RC_PATH, saveConfig } from "./saver"
 
 export type { PlatformNeeds }
 
@@ -55,12 +57,7 @@ export async function getConfig(platforms: PlatformNeeds): Promise<Config> {
   const atlasRc = await readRcFile(join(homedir(), ".atlasrc"))
   const rlsCleanerRc = await readRcFile(DEFAULT_RC_PATH)
 
-  const mergedEnv = {
-    ...process.env,
-    ...localEnv,
-    ...atlasRc,
-    ...rlsCleanerRc,
-  }
+  const mergedEnv = { ...process.env, ...localEnv, ...atlasRc, ...rlsCleanerRc }
   delete mergedEnv.GITHUB_TOKEN
 
   const fields: ConfigField[] = []
@@ -146,10 +143,10 @@ export async function getConfig(platforms: PlatformNeeds): Promise<Config> {
     })
   }
 
-  const existingFields = fields.filter(f => f.val.trim() !== "")
-  const missingFields = fields.filter(f => f.val.trim() === "")
+  const existingFields = fields.filter((f) => f.val.trim() !== "")
+  const missingFields = fields.filter((f) => f.val.trim() === "")
 
-  const fieldsToPrompt = missingFields.map(f => f.id)
+  const fieldsToPrompt = missingFields.map((f) => f.id)
   let userAnswers: Record<string, string> = {}
 
   if (existingFields.length > 0) {
@@ -161,7 +158,7 @@ export async function getConfig(platforms: PlatformNeeds): Promise<Config> {
         name: "selectedToEdit",
         message:
           "Review configuration. Select fields to edit (Space to select, Enter to confirm all):",
-        choices: existingFields.map(f => ({
+        choices: existingFields.map((f) => ({
           name: `${f.label}: ${f.isSecret ? maskSecret(f.val) : f.val}`,
           value: f.id,
         })),
@@ -177,8 +174,8 @@ export async function getConfig(platforms: PlatformNeeds): Promise<Config> {
   if (fieldsToPrompt.length > 0) {
     console.log("")
     const questions = fields
-      .filter(f => fieldsToPrompt.includes(f.id))
-      .map(f => ({
+      .filter((f) => fieldsToPrompt.includes(f.id))
+      .map((f) => ({
         type: f.isSecret ? "password" : "input",
         name: f.id,
         message: f.msg,
