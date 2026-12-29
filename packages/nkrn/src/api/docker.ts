@@ -126,7 +126,10 @@ async function fetchGitLabRegistryImages(
       `/projects/${projectId}/registry/repositories`,
     )
     return response.data.map((repo) => {
-      const image: DockerImage = { id: repo.id, name: repo.path ?? repo.name }
+      const image: DockerImage = {
+        id: repo.id,
+        name: repo.path && repo.path.length > 0 ? repo.path : repo.name,
+      }
       if (repo.created_at !== undefined) image.created_at = repo.created_at
       return image
     })
