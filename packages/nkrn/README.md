@@ -31,6 +31,10 @@ in interactive mode.
 
 ## quick start
 
+the repository-relative examples below require Bun 1.5+ with `bun install` run
+from the repository root (a downloaded standalone binary can run from any
+directory).
+
 ### run from source
 
 ```bash
@@ -68,12 +72,15 @@ running `nkrn` launches the interactive wizard:
    can confirm or edit fields
 4. **item multi-select**: pick specific releases, tags, or grouped container
    versions
-5. **confirmation**: explicit confirmation before any delete request is sent
+5. **confirmation**: container versions are confirmed and deleted per image
+   group, followed by a separate confirmation for releases and tags (all
+   destructive prompts default to no)
 
 ## configuration
 
 `nkrn` loads credentials from the following sources (highest to lowest
-precedence):
+precedence, applied per variable name — for example, `GL_TOKEN` takes priority
+over `GITLAB_TOKEN` even if `GITLAB_TOKEN` is set in a higher-priority file):
 
 1. `~/.rlscleanerrc` (dedicated cleaner config; updated when you edit values in
    the wizard)
@@ -90,7 +97,7 @@ ignored to avoid CI permission surprises. use `GH_TOKEN` instead.
 | `GH_OWNER`                  | GitHub / GHCR            | GitHub username (GHCR supports user accounts only; orgs work for releases/tags; falls back to `GL_OWNER`) |
 | `GH_REPO`                   | GitHub                   | repository name (falls back to `GL_REPO`)                                                                 |
 | `GL_TOKEN` / `GITLAB_TOKEN` | GitLab / GitLab Registry | PAT with `api` scope                                                                                      |
-| `GL_OWNER`                  | GitLab                   | GitLab namespace (falls back to `GH_OWNER`)                                                               |
+| `GL_OWNER`                  | GitLab / GitLab Registry | GitLab namespace (falls back to `GH_OWNER`)                                                               |
 | `GL_REPO`                   | GitLab                   | GitLab repository name (falls back to `GH_REPO`)                                                          |
 | `GL_PROJECT`                | GitLab Registry          | GitLab project ID or full raw path (e.g. `group/subgroup/project`; URL-encoded automatically)             |
 | `DOCKERHUB_TOKEN`           | Docker Hub               | Docker Hub access token with write permissions                                                            |
