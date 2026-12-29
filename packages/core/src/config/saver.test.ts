@@ -27,7 +27,7 @@ describe("saveConfig", () => {
     try {
       await unlink(testRcPath)
     } catch {
-      // file might not exist, that's fine
+      // INTENTIONAL: temp rc file may not exist during test teardown
     }
   })
 

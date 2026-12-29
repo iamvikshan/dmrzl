@@ -186,13 +186,12 @@ export async function getConfig(platforms: PlatformNeeds): Promise<Config> {
   const atlasRc = await readRcFile(join(homedir(), ".atlasrc"))
   const rlsCleanerRc = await readRcFile(DEFAULT_RC_PATH)
 
-  const mergedEnv: EnvMap = {
+  const { GITHUB_TOKEN: _ignoredGithubToken, ...mergedEnv }: EnvMap = {
     ...process.env,
     ...localEnv,
     ...atlasRc,
     ...rlsCleanerRc,
   }
-  delete mergedEnv.GITHUB_TOKEN
 
   const fields = buildConfigFields(platforms, mergedEnv)
   const existingFields = fields.filter((f) => f.val.trim() !== "")

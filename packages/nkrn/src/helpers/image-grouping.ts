@@ -45,7 +45,7 @@ export function groupImagesByName(dockerImages: {
   addImagesToGroupMap(groupMap, dockerImages.gitlab, "gitlab")
   addImagesToGroupMap(groupMap, dockerImages.dockerHub, "dockerHub")
 
-  return Array.from(groupMap.values()).sort((a, b) =>
+  return [...groupMap.values()].sort((a, b) =>
     a.baseName.localeCompare(b.baseName),
   )
 }
