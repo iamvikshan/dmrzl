@@ -189,23 +189,39 @@ jobs:
         id: detect
         if: steps.resolve.outputs.new_tag != ''
         env:
-          RESOLVED_NEW_TAG: ${{ steps.resolve.outputs.new_tag }}
+          RESOLVED_VERSION: ${{ steps.resolve.outputs.version }}
           INPUT_PRERELEASE: ${{ inputs.prerelease }}
           INPUT_DRAFT: ${{ inputs.draft }}
         run: |
-          if [ "$INPUT_DRAFT" = "true" ] || printf '%s\n' "$RESOLVED_NEW_TAG" | grep -iq 'alpha'; then
-            echo "draft=true" >> "$GITHUB_OUTPUT"
-            echo "prerelease=true" >> "$GITHUB_OUTPUT"
-            echo "make_latest=false" >> "$GITHUB_OUTPUT"
-          elif [ "$INPUT_PRERELEASE" = "true" ] || printf '%s\n' "$RESOLVED_NEW_TAG" | grep -Eq -- '-(beta|rc)'; then
-            echo "draft=false" >> "$GITHUB_OUTPUT"
-            echo "prerelease=true" >> "$GITHUB_OUTPUT"
-            echo "make_latest=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "draft=false" >> "$GITHUB_OUTPUT"
-            echo "prerelease=false" >> "$GITHUB_OUTPUT"
-            echo "make_latest=true" >> "$GITHUB_OUTPUT"
+          DRAFT="false"
+          PRERELEASE="false"
+
+          if [ "$INPUT_DRAFT" = "true" ]; then
+            DRAFT="true"
           fi
+          if [ "$INPUT_PRERELEASE" = "true" ]; then
+            PRERELEASE="true"
+          fi
+
+          case "$RESOLVED_VERSION" in
+            *-*)
+              PRERELEASE="true"
+              SUFFIX="${RESOLVED_VERSION#*-}"
+              if printf '%s\n' "$SUFFIX" | grep -Eiq '^alpha([0-9]+)?(\.|$)'; then
+                DRAFT="true"
+              fi
+              ;;
+          esac
+
+          if [ "$DRAFT" = "true" ] || [ "$PRERELEASE" = "true" ]; then
+            MAKE_LATEST="false"
+          else
+            MAKE_LATEST="true"
+          fi
+
+          echo "draft=${DRAFT}" >> "$GITHUB_OUTPUT"
+          echo "prerelease=${PRERELEASE}" >> "$GITHUB_OUTPUT"
+          echo "make_latest=${MAKE_LATEST}" >> "$GITHUB_OUTPUT"
 
   build-binaries:
     name: Build AOT (${{ matrix.label }})
@@ -258,19 +274,23 @@ jobs:
           BIN_NAME="${PKG}-${LABEL}${EXT}"
           mkdir -p "$OUT_DIR"
           bun build --compile --aot "packages/${PKG}/src/index.ts" --outfile "${OUT_DIR}/${BIN_NAME}"
+          cp LICENSE "${OUT_DIR}/LICENSE"
           cd "$OUT_DIR"
           if [ "$ARCHIVE" = "zip" ]; then
-            7z a -tzip "${PKG}-${LABEL}.zip" "$BIN_NAME" >/dev/null
+            7z a -tzip "${PKG}-${LABEL}.zip" "$BIN_NAME" LICENSE >/dev/null
           else
-            tar -czf "${PKG}-${LABEL}.tar.gz" "$BIN_NAME"
+            tar -czf "${PKG}-${LABEL}.tar.gz" "$BIN_NAME" LICENSE
           fi
-          rm -f "$BIN_NAME"
+          rm -f "$BIN_NAME" LICENSE
 
       - name: Upload binary archive
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: binary-${{ matrix.label }}
-          path: packages/${{ needs.prepare.outputs.package }}/dist/archives/*
+          path:
+            packages/${{ needs.prepare.outputs.package }}/dist/archives/${{
+            needs.prepare.outputs.package }}-${{ matrix.label }}.${{
+            matrix.archive }}
           if-no-files-found: error
 
   publish:
@@ -296,8 +316,17 @@ jobs:
         env:
           PKG: ${{ needs.prepare.outputs.package }}
         run: |
+          set -euo pipefail
+          OUT="packages/${PKG}/dist/index.js"
           mkdir -p "packages/${PKG}/dist"
-          bun build "packages/${PKG}/src/index.ts" --target=bun --banner="#!/usr/bin/env bun" --outfile "packages/${PKG}/dist/index.js"
+          bun build "packages/${PKG}/src/index.ts" --target=bun --outfile "$OUT"
+          {
+            printf '#!/usr/bin/env bun\n/*\n'
+            cat LICENSE
+            printf '*/\n'
+            cat "$OUT"
+          } > "${OUT}.tmp"
+          mv "${OUT}.tmp" "$OUT"
 
       - name: Download compiled binary archives
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -330,7 +359,11 @@ jobs:
 
       - name: Publish to npm
         working-directory: packages/${{ needs.prepare.outputs.package }}
-        run: bunx npm publish --provenance --access public
+        run: |
+          set -euo pipefail
+          cp ../../LICENSE LICENSE
+          trap 'rm -f LICENSE' EXIT
+          bunx npm publish --provenance --access public
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
@@ -343,5 +376,6 @@ jobs:
           make_latest: ${{ needs.prepare.outputs.make_latest }}
           generate_release_notes: true
           files: |
+            LICENSE
             packages/${{ needs.prepare.outputs.package }}/dist/index.js
             packages/${{ needs.prepare.outputs.package }}/dist/archives/*

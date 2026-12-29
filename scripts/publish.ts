@@ -5,6 +5,8 @@
  * Requires: gh CLI, clean working tree.
  */
 
+import { rmSync } from "node:fs"
+
 type PackageConfig = {
   name: string
   entry: string
@@ -160,7 +162,7 @@ async function gatherReleaseInfo(pkg: PackageConfig, suggested: string) {
   return { tag, name, notes }
 }
 
-function buildAndArchive(pkg: PackageConfig): void {
+async function buildAndArchive(pkg: PackageConfig): Promise<void> {
   log("\n  Building...")
   const buildProc = Bun.spawnSync([
     "bun",
@@ -171,30 +173,53 @@ function buildAndArchive(pkg: PackageConfig): void {
   if (!buildProc.success) err(`Build failed: ${buildProc.stderr.toString()}`)
   log("  ✓ Build complete")
 
+  const licenseText = await Bun.file("LICENSE").text()
+  const stagedLicense = `${pkg.distDir}/LICENSE`
+  await Bun.write(stagedLicense, licenseText)
+
   log("  Archiving binaries...")
   Bun.spawnSync(["mkdir", "-p", `${pkg.distDir}/archives`])
-  for (const art of pkg.artifacts) {
-    if (art.path.endsWith(".exe")) {
-      const zipName = art.path
-        .replace(".exe", ".zip")
-        .replace("dist/", "dist/archives/")
-      const zipProc = Bun.spawnSync(["zip", "-q", "-j", zipName, art.path])
-      if (!zipProc.success)
-        err(`Failed to create ${zipName}: ${zipProc.stderr.toString()}`)
-    } else if (!art.path.endsWith(".js")) {
-      const tarName = art.path.replace("dist/", "dist/archives/") + ".tar.gz"
-      const basename = art.path.split("/").pop() ?? art.path
-      const tarProc = Bun.spawnSync([
-        "tar",
-        "-czf",
-        tarName,
-        "-C",
-        pkg.distDir,
-        basename,
-      ])
-      if (!tarProc.success)
-        err(`Failed to create ${tarName}: ${tarProc.stderr.toString()}`)
+  try {
+    for (const art of pkg.artifacts) {
+      if (art.path.endsWith(".js")) {
+        const js = await Bun.file(art.path).text()
+        const header = `/*\n${licenseText}*/\n`
+        const withLicense = js.startsWith("#!")
+          ? js.replace(/^#![^\n]*\n/, (line) => `${line}${header}`)
+          : `${header}${js}`
+        await Bun.write(art.path, withLicense)
+      } else if (art.path.endsWith(".exe")) {
+        const zipName = art.path
+          .replace(".exe", ".zip")
+          .replace("dist/", "dist/archives/")
+        const zipProc = Bun.spawnSync([
+          "zip",
+          "-q",
+          "-j",
+          zipName,
+          art.path,
+          stagedLicense,
+        ])
+        if (!zipProc.success)
+          err(`Failed to create ${zipName}: ${zipProc.stderr.toString()}`)
+      } else {
+        const tarName = art.path.replace("dist/", "dist/archives/") + ".tar.gz"
+        const basename = art.path.split("/").pop() ?? art.path
+        const tarProc = Bun.spawnSync([
+          "tar",
+          "-czf",
+          tarName,
+          "-C",
+          pkg.distDir,
+          basename,
+          "LICENSE",
+        ])
+        if (!tarProc.success)
+          err(`Failed to create ${tarName}: ${tarProc.stderr.toString()}`)
+      }
     }
+  } finally {
+    rmSync(stagedLicense, { force: true })
   }
   log("  ✓ Archives ready")
 }
@@ -250,6 +275,7 @@ function createGitHubRelease(
     ghArgs.push("--generate-notes")
   }
 
+  ghArgs.push("LICENSE#License (MITNC-1.1)")
   for (const art of pkg.artifacts) {
     ghArgs.push(`${art.path}#${art.label}`)
   }
@@ -291,7 +317,7 @@ async function main(): Promise<void> {
   const ok = await confirmAction("Build, tag, and publish?")
   if (!ok) err("Aborted.")
 
-  buildAndArchive(pkg)
+  await buildAndArchive(pkg)
 
   await commitVersionBump(pkg, tag)
 
