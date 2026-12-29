@@ -1,27 +1,26 @@
 import inquirer from "inquirer"
-import { Items, ItemsToDelete } from "../types"
+
 import {
   createApis,
-  fetchGithubItems,
-  fetchGitlabItems,
-  fetchDockerImages,
   deleteGithubItems,
   deleteGitlabItems,
+  fetchDockerImages,
+  fetchGithubItems,
+  fetchGitlabItems,
 } from "../api"
-import { getConfig } from "./config"
 import {
-  selectWhatToDelete,
-  selectPlatforms,
-  selectItems,
-  selectImageGroups,
-  selectVersionsForGroup,
   confirmAndDeleteGroup,
+  selectImageGroups,
+  selectItems,
+  selectPlatforms,
+  selectVersionsForGroup,
+  selectWhatToDelete,
 } from "../cli"
 import { groupImagesByName } from "../helpers"
+import { Items, ItemsToDelete } from "../types"
+import { getConfig } from "./config"
 
-/**
- * Main cleanup orchestration function
- */
+/** Main cleanup orchestration function */
 export async function cleanup(): Promise<void> {
   try {
     console.log(" Welcome to Release Cleanup Tool!\n")
@@ -212,7 +211,7 @@ export async function cleanup(): Promise<void> {
     ) {
       operations.push(
         deleteGithubItems(apis.githubApi, config, toDelete.github).catch(
-          error => {
+          (error) => {
             console.error(" GitHub Error:", error.message)
           },
         ),
@@ -225,7 +224,7 @@ export async function cleanup(): Promise<void> {
     ) {
       operations.push(
         deleteGitlabItems(apis.gitlabApi, config, toDelete.gitlab).catch(
-          error => {
+          (error) => {
             console.error(" GitLab Error:", error.message)
           },
         ),

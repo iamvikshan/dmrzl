@@ -2,9 +2,7 @@ import inquirer from "inquirer"
 
 export const BACK_OPTION = "← Go Back"
 
-/**
- * Step 1: Ask what to delete
- */
+/** Step 1: Ask what to delete */
 export async function selectWhatToDelete(): Promise<
   | {
       deleteReleases: boolean
@@ -25,10 +23,7 @@ export async function selectWhatToDelete(): Promise<
         { name: "Tags only", value: "tags" },
         { name: "Containers only", value: "containers" },
         { name: "Releases & Tags", value: "releases-tags" },
-        {
-          name: "Everything Everywhere All at Once ",
-          value: "everything",
-        },
+        { name: "Everything Everywhere All at Once ", value: "everything" },
         new inquirer.Separator(),
         { name: " Exit", value: "exit" },
       ],
@@ -49,9 +44,7 @@ export async function selectWhatToDelete(): Promise<
   }
 }
 
-/**
- * Step 2: Ask which platforms to use
- */
+/** Step 2: Ask which platforms to use */
 export async function selectPlatforms(options: {
   needGitPlatforms: boolean
   needContainerRegistries: boolean

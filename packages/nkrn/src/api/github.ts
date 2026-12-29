@@ -1,9 +1,8 @@
 import axios from "axios"
-import { Config, APIs, GitHubRelease, GitHubTag } from "../types"
 
-/**
- * Create GitHub API client
- */
+import { APIs, Config, GitHubRelease, GitHubTag } from "../types"
+
+/** Create GitHub API client */
 export function createGitHubApi(config: Config) {
   return axios.create({
     baseURL: "https://api.github.com",
@@ -14,9 +13,7 @@ export function createGitHubApi(config: Config) {
   })
 }
 
-/**
- * Fetch GitHub releases and tags
- */
+/** Fetch GitHub releases and tags */
 export async function fetchGithubItems(
   githubApi: APIs["githubApi"],
   config: Config,
@@ -26,18 +23,16 @@ export async function fetchGithubItems(
   const [releases, tags] = await Promise.all([
     githubApi
       .get<GitHubRelease[]>(`/repos/${owner}/${repo}/releases`)
-      .then(res => res.data),
+      .then((res) => res.data),
     githubApi
       .get<GitHubTag[]>(`/repos/${owner}/${repo}/tags`)
-      .then(res => res.data),
+      .then((res) => res.data),
   ])
 
   return { releases, tags }
 }
 
-/**
- * Delete GitHub releases and tags
- */
+/** Delete GitHub releases and tags */
 export async function deleteGithubItems(
   githubApi: APIs["githubApi"],
   config: Config,

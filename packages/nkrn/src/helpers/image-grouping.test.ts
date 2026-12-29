@@ -1,6 +1,7 @@
-import { describe, test, expect } from "bun:test"
-import { extractBaseName, groupImagesByName } from "./image-grouping"
+import { describe, expect, test } from "bun:test"
+
 import type { DockerImage } from "../types"
+import { extractBaseName, groupImagesByName } from "./image-grouping"
 
 describe("extractBaseName", () => {
   test("extracts from ghcr.io path", () => {
@@ -55,7 +56,7 @@ describe("groupImagesByName", () => {
 
     const groups = groupImagesByName(images)
     expect(groups).toHaveLength(2)
-    expect(groups.map(g => g.baseName).sort()).toEqual(["app-a", "app-b"])
+    expect(groups.map((g) => g.baseName).sort()).toEqual(["app-a", "app-b"])
   })
 
   test("sorts groups alphabetically", () => {
@@ -74,11 +75,7 @@ describe("groupImagesByName", () => {
   })
 
   test("handles empty inputs", () => {
-    const groups = groupImagesByName({
-      ghcr: [],
-      gitlab: [],
-      dockerHub: [],
-    })
+    const groups = groupImagesByName({ ghcr: [], gitlab: [], dockerHub: [] })
     expect(groups).toEqual([])
   })
 })

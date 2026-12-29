@@ -1,12 +1,12 @@
 import { DockerImage, ImageGroup } from "../types"
 
 /**
- * Extract base image name from full registry path
- * Examples:
- * - ghcr.io/user/gitpod-bun → gitpod-bun
- * - registry.gitlab.com/user/project/gitpod-bun → gitpod-bun
- * - user/gitpod-bun → gitpod-bun
- * - devcontainers/bun-node → bun-node
+ * Extract base image name from full registry path Examples:
+ *
+ * - Ghcr.io/user/gitpod-bun → gitpod-bun
+ * - Registry.gitlab.com/user/project/gitpod-bun → gitpod-bun
+ * - User/gitpod-bun → gitpod-bun
+ * - Devcontainers/bun-node → bun-node
  */
 export function extractBaseName(fullName: string): string {
   const parts = fullName.split("/")
@@ -14,8 +14,8 @@ export function extractBaseName(fullName: string): string {
 }
 
 /**
- * Group images by base name across all registries
- * Images with the same base name from different registries are grouped together
+ * Group images by base name across all registries Images with the same base
+ * name from different registries are grouped together
  */
 export function groupImagesByName(dockerImages: {
   ghcr: DockerImage[]
@@ -28,11 +28,7 @@ export function groupImagesByName(dockerImages: {
   for (const image of dockerImages.ghcr) {
     const baseName = extractBaseName(image.name)
     if (!groupMap.has(baseName)) {
-      groupMap.set(baseName, {
-        baseName,
-        registries: {},
-        totalVersions: 0,
-      })
+      groupMap.set(baseName, { baseName, registries: {}, totalVersions: 0 })
     }
     const group = groupMap.get(baseName)!
     group.registries.ghcr = image
@@ -43,11 +39,7 @@ export function groupImagesByName(dockerImages: {
   for (const image of dockerImages.gitlab) {
     const baseName = extractBaseName(image.name)
     if (!groupMap.has(baseName)) {
-      groupMap.set(baseName, {
-        baseName,
-        registries: {},
-        totalVersions: 0,
-      })
+      groupMap.set(baseName, { baseName, registries: {}, totalVersions: 0 })
     }
     const group = groupMap.get(baseName)!
     group.registries.gitlab = image
@@ -58,11 +50,7 @@ export function groupImagesByName(dockerImages: {
   for (const image of dockerImages.dockerHub) {
     const baseName = extractBaseName(image.name)
     if (!groupMap.has(baseName)) {
-      groupMap.set(baseName, {
-        baseName,
-        registries: {},
-        totalVersions: 0,
-      })
+      groupMap.set(baseName, { baseName, registries: {}, totalVersions: 0 })
     }
     const group = groupMap.get(baseName)!
     group.registries.dockerHub = image

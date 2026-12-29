@@ -1,16 +1,15 @@
 import inquirer from "inquirer"
+
+import { deleteDockerImages, fetchDockerImageVersions } from "../api"
 import {
-  ImageGroup,
-  GroupedVersionSelection,
-  DockerImageVersion,
   APIs,
   Config,
+  DockerImageVersion,
+  GroupedVersionSelection,
+  ImageGroup,
 } from "../types"
-import { fetchDockerImageVersions, deleteDockerImages } from "../api"
 
-/**
- * Format version display name with tag/digest and localized date
- */
+/** Format version display name with tag/digest and localized date */
 function formatVersionChoice(version: DockerImageVersion): string {
   const identifier =
     version.tags && version.tags.length > 0
@@ -22,9 +21,7 @@ function formatVersionChoice(version: DockerImageVersion): string {
   return `${identifier} (${date})`
 }
 
-/**
- * Select image groups to work with
- */
+/** Select image groups to work with */
 export async function selectImageGroups(
   groups: ImageGroup[],
 ): Promise<ImageGroup[]> {
@@ -33,7 +30,7 @@ export async function selectImageGroups(
     return []
   }
 
-  const choices = groups.map(group => {
+  const choices = groups.map((group) => {
     const registries = []
     if (group.registries.ghcr) registries.push("GHCR")
     if (group.registries.gitlab) registries.push("GitLab")
@@ -65,9 +62,7 @@ export async function selectImageGroups(
   return selected
 }
 
-/**
- * Select versions for an image group across all registries
- */
+/** Select versions for an image group across all registries */
 export async function selectVersionsForGroup(
   group: ImageGroup,
   apis: APIs,
@@ -175,9 +170,7 @@ export async function selectVersionsForGroup(
   return selection
 }
 
-/**
- * Confirm and delete one image group
- */
+/** Confirm and delete one image group */
 export async function confirmAndDeleteGroup(
   selection: GroupedVersionSelection,
   apis: APIs,

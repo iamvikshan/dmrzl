@@ -1,9 +1,10 @@
-import { describe, test, expect } from "bun:test"
+import { describe, expect, test } from "bun:test"
+
 import {
+  validateRepo,
   validateRequired,
   validateToken,
   validateUsername,
-  validateRepo,
 } from "./index"
 
 describe("validateRequired", () => {

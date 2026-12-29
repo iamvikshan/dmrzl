@@ -1,21 +1,13 @@
 name: Sync to GitLab
+
 on:
   push:
-    branches: [main, api, dash]
-  pull_request:
-    types: [opened, closed, reopened]
-  issues:
-    types: [opened, closed, reopened]
-  release:
-    types: [published]
-  schedule:
-    - cron: "0 */12 * * *"
+    branches: [main]
   workflow_dispatch:
 
-# Cancel in-progress runs for the same branch
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   sync:
@@ -24,10 +16,9 @@ jobs:
       contents: write
       pull-requests: write
       issues: write
-
     steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v7.0.1
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Sync with GitLab
         uses: iamvikshan/gitsync@59af7a9653d176be1c1959d2d828e46001829500 # v1.1.4

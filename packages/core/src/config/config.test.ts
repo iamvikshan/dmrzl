@@ -1,8 +1,9 @@
-import { describe, test, expect, beforeEach, afterEach } from "bun:test"
-import { join } from "node:path"
-import { mkdtemp, writeFile, rm } from "node:fs/promises"
+import { afterEach, beforeEach, describe, expect, test } from "bun:test"
+import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { readRcFile, maskSecret } from "./reader"
+import { join } from "node:path"
+
+import { maskSecret, readRcFile } from "./reader"
 
 describe("maskSecret", () => {
   test("masks long token showing first and last 4", () => {

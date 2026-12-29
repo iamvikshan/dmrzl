@@ -5,6 +5,7 @@ on:
     branches: [main]
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -17,26 +18,71 @@ jobs:
   check:
     name: Format, Lint, Typecheck & Test
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7.0.1
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
+        id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          bun-version: "1.5.0"
+          persist-credentials: false
 
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
+      - name: Setup Bun runtime and dependencies
+        id: bun-setup
+        uses: iamvikshan/.github/.github/actions/bun@c2df815bca1e290ef03467c6cd82c3461d21b119 # main
 
       - name: Check formatting
+        id: fmt
         run: bun run fmt:check
 
-      - name: Lint strict packages
-        run: bunx oxlint packages/rdnt packages/whspr apps/cli
+      - name: Lint workspace
+        id: lint
+        run: bun run lint
 
       - name: Typecheck workspaces
+        id: typecheck
         run: bun run --workspaces check
 
       - name: Run tests
-        run: bun test
+        id: tests
+        run: bun run test
+
+      - name: Publish PR artifact
+        if:
+          always() && github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          OUTCOME_CHECKOUT: ${{ steps.checkout.outcome }}
+          OUTCOME_BUN_SETUP: ${{ steps.bun-setup.outcome }}
+          OUTCOME_FMT: ${{ steps.fmt.outcome }}
+          OUTCOME_LINT: ${{ steps.lint.outcome }}
+          OUTCOME_TYPECHECK: ${{ steps.typecheck.outcome }}
+          OUTCOME_TESTS: ${{ steps.tests.outcome }}
+          RUN_URL:
+            ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{
+            github.run_id }}
+        run: |
+          cat <<EOF > ci-gates-report.md
+          # CI Gates
+
+          Commit: \`${HEAD_SHA}\` | [Workflow run](${RUN_URL})
+
+          | Step | Outcome |
+          | --- | --- |
+          | Checkout repository | \`${OUTCOME_CHECKOUT}\` |
+          | Bun setup & dependencies | \`${OUTCOME_BUN_SETUP}\` |
+          | Formatting (\`bun run fmt:check\`) | \`${OUTCOME_FMT}\` |
+          | Lint (\`oxlint\`) | \`${OUTCOME_LINT}\` |
+          | Typecheck (\`bun run --workspaces check\`) | \`${OUTCOME_TYPECHECK}\` |
+          | Tests (\`bun run test\`) | \`${OUTCOME_TESTS}\` |
+          EOF
+          gh api -X PUT \
+            "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/artifacts/ci-gates" \
+            -f type=generic \
+            -F body=@ci-gates-report.md \
+            -f commit_oid="${HEAD_SHA}"

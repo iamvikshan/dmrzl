@@ -1,25 +1,31 @@
 {
   "name": "dmrzl",
   "private": true,
+  "license": "LicenseRef-MITNC-1.1",
   "workspaces": [
     "packages/*",
     "apps/*"
   ],
+  "imports": {
+    "#types/*": "./types/*"
+  },
   "scripts": {
+    "bs": "mkdir -p scripts && curl -sL https://raw.githubusercontent.com/iamvikshan/.github/main/scripts/bootstrap.sh > scripts/bootstrap.sh && chmod +x scripts/bootstrap.sh && scripts/bootstrap.sh",
     "build": "bun scripts/build.ts",
-    "build:nkrn": "bun scripts/build.ts --package nkrn",
     "build:all": "bun scripts/build.ts",
-    "publish:nkrn": "bun scripts/publish.ts --package nkrn",
-    "test": "bun run --workspaces test",
-    "lint": "oxlint",
-    "lint:fix": "oxlint --fix",
+    "build:nkrn": "bun scripts/build.ts --package nkrn",
+    "check": "bun run lint && bun run fmt:check && bun run --workspaces check",
     "fmt": "bun fmt",
     "fmt:check": "bun fmt --check",
-    "check": "oxlint && bun fmt --check && bun run --workspaces check",
+    "lint": "oxlint",
+    "lint:fix": "oxlint --fix",
     "prepare": "test -d .git && git config core.hooksPath .githooks || true",
-    "bs": "mkdir -p scripts && curl -sL https://raw.githubusercontent.com/iamvikshan/.github/main/scripts/bootstrap.sh > scripts/bootstrap.sh && chmod +x scripts/bootstrap.sh && scripts/bootstrap.sh"
+    "publish:nkrn": "bun scripts/publish.ts --package nkrn",
+    "test": "bun scripts/runTests.ts",
+    "tree": "bun scripts/genTree.ts"
   },
   "devDependencies": {
+    "@e18e/eslint-plugin": "^0.8.1",
     "bun-types": "^1.4.5",
     "oxlint": "^1.97.0",
     "oxlint-tsgolint": "^7.0.2009",
