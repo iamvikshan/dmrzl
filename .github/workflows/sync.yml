@@ -22,22 +22,9 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Check for open GitHub draft releases
-        id: draft_check
-        env:
-          GH_TOKEN: ${{ secrets.GH_TOKEN }}
-        run: |
-          set -euo pipefail
-          DRAFT_IDS="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases" --jq '.[] | select(.draft) | .id')"
-          if [ -n "$DRAFT_IDS" ]; then
-            echo "has_draft=true" >> "$GITHUB_OUTPUT"
-            echo "Skipping GitLab sync while an unpublished GitHub draft release is open."
-          else
-            echo "has_draft=false" >> "$GITHUB_OUTPUT"
-          fi
-
+      # Known temporary limitation: gitsync@v1.1.4 mirrors open manual GitHub drafts
+      # on subsequent main pushes; draft filtering will be handled in the packages/rdnt port.
       - name: Sync with GitLab
-        if: steps.draft_check.outputs.has_draft != 'true'
         uses: iamvikshan/gitsync@59af7a9653d176be1c1959d2d828e46001829500 # v1.1.4
         with:
           GITLAB_TOKEN: ${{ secrets.GITLAB_TOKEN }}
