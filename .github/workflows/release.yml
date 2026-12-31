@@ -336,6 +336,7 @@ jobs:
           path: packages/${{ needs.prepare.outputs.package }}/dist/archives
 
       - name: Update package.json version
+        if: needs.prepare.outputs.is_draft != 'true'
         env:
           PKG: ${{ needs.prepare.outputs.package }}
           VERSION: ${{ needs.prepare.outputs.version }}
@@ -345,6 +346,7 @@ jobs:
           mv "${PKGJSON}.tmp" "$PKGJSON"
 
       - name: Commit version bump
+        if: needs.prepare.outputs.is_draft != 'true'
         env:
           PKG: ${{ needs.prepare.outputs.package }}
           TAG: ${{ needs.prepare.outputs.new_tag }}
@@ -358,12 +360,19 @@ jobs:
           fi
 
       - name: Publish to npm
+        if: needs.prepare.outputs.is_draft != 'true'
         working-directory: packages/${{ needs.prepare.outputs.package }}
+        env:
+          IS_PRERELEASE: ${{ needs.prepare.outputs.is_prerelease }}
         run: |
           set -euo pipefail
           cp ../../LICENSE LICENSE
           trap 'rm -f LICENSE' EXIT
-          bunx npm publish --provenance --access public
+          TAG_ARGS=()
+          if [ "$IS_PRERELEASE" = "true" ]; then
+            TAG_ARGS=(--tag next)
+          fi
+          bunx npm publish --provenance --access public "${TAG_ARGS[@]}"
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1

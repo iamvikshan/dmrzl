@@ -201,7 +201,9 @@ async function buildAndArchive(pkg: PackageConfig): Promise<void> {
           stagedLicense,
         ])
         if (!zipProc.success)
-          err(`Failed to create ${zipName}: ${zipProc.stderr.toString()}`)
+          throw new Error(
+            `Failed to create ${zipName}: ${zipProc.stderr.toString()}`,
+          )
       } else {
         const tarName = art.path.replace("dist/", "dist/archives/") + ".tar.gz"
         const basename = art.path.split("/").pop() ?? art.path
@@ -215,7 +217,9 @@ async function buildAndArchive(pkg: PackageConfig): Promise<void> {
           "LICENSE",
         ])
         if (!tarProc.success)
-          err(`Failed to create ${tarName}: ${tarProc.stderr.toString()}`)
+          throw new Error(
+            `Failed to create ${tarName}: ${tarProc.stderr.toString()}`,
+          )
       }
     }
   } finally {
