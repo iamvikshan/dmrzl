@@ -87,9 +87,16 @@ jobs:
           else
             FILES="$(git diff --name-only "$BEFORE" "$AFTER")"
           fi
-          if printf '%s\n' "$FILES" | grep -qE '^packages/(nkrn|core)/'; then
+          HAS_NKRN=false
+          HAS_RDNT=false
+          if printf '%s\n' "$FILES" | grep -qE '^packages/(nkrn|core)/'; then HAS_NKRN=true; fi
+          if printf '%s\n' "$FILES" | grep -qE '^packages/rdnt/'; then HAS_RDNT=true; fi
+          if [ "$HAS_NKRN" = "true" ]; then
+            if [ "$HAS_RDNT" = "true" ]; then
+              echo "::warning::both nkrn/core and rdnt changed; releasing nkrn first — dispatch rdnt separately."
+            fi
             echo "package=nkrn" >> "$GITHUB_OUTPUT"
-          elif printf '%s\n' "$FILES" | grep -qE '^packages/rdnt/'; then
+          elif [ "$HAS_RDNT" = "true" ]; then
             echo "package=rdnt" >> "$GITHUB_OUTPUT"
           else
             echo "package=" >> "$GITHUB_OUTPUT"

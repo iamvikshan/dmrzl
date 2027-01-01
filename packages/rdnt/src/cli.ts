@@ -261,6 +261,11 @@ function requireSyncConfig(config: RdntConfig): {
   }
 }
 
+function isTruthyEnv(value: string | undefined): boolean {
+  if (!value) return false
+  return ["true", "1", "yes"].includes(value.trim().toLowerCase())
+}
+
 function isDryRunMode(
   args: ParsedArgs,
   env: Record<string, string | undefined>,
@@ -269,9 +274,38 @@ function isDryRunMode(
     args.dryRun ||
     args.command === "diff" ||
     args.command === "status" ||
-    env.DRY_RUN === "true" ||
-    env.INPUT_DRY_RUN === "true"
+    isTruthyEnv(env.DRY_RUN) ||
+    isTruthyEnv(env.INPUT_DRY_RUN)
   )
+}
+
+function warnDeferredConfig(
+  direction: "github-to-gitlab" | "gitlab-to-github",
+  config: SyncConfig,
+  log: ScopedLogger,
+): void {
+  const deferred: string[] = []
+  if (config.releases.enabled && config.releases.includeAssets) {
+    deferred.push("releases.includeAssets")
+  }
+  if (config.pullRequests.enabled && config.pullRequests.autoMerge) {
+    deferred.push("pullRequests.autoMerge")
+  }
+  const hasCommentReplies =
+    (config.issues.enabled &&
+      config.issues.comments.enabled &&
+      config.issues.comments.syncReplies) ||
+    (config.pullRequests.enabled &&
+      config.pullRequests.comments.enabled &&
+      config.pullRequests.comments.syncReplies)
+  if (hasCommentReplies) {
+    deferred.push("comments.syncReplies")
+  }
+  if (deferred.length > 0) {
+    log.warning(
+      `${direction}: deferred config option(s) enabled but not yet implemented: ${deferred.join(", ")} (tracked in .gossip/rdnt-deferred-debt.md)`,
+    )
+  }
 }
 
 function buildSyncRunArgs(
@@ -352,6 +386,9 @@ async function runSyncCommand(
   try {
     await execGit(["init", "-q"], { cwd: workDir, env })
     for (const direction of directions) {
+      const targetConfig =
+        direction === "github-to-gitlab" ? resolved.glSync : resolved.ghSync
+      warnDeferredConfig(direction, targetConfig, log)
       const report = await runSync(
         buildSyncRunArgs(
           direction,
