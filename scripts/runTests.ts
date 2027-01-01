@@ -4,7 +4,8 @@
  * domain. Supports `--affected [baseRef]` for pre-push checks.
  */
 
-import { statSync } from "node:fs"
+import { readFileSync, statSync } from "node:fs"
+import { join } from "node:path"
 
 export type TestDomain = {
   readonly name: string
@@ -83,13 +84,99 @@ export function classifyTestFiles(
   return { unmatched, overlaps, counts }
 }
 
+type PackageManifest = {
+  name?: string
+  dependencies?: Record<string, string>
+  devDependencies?: Record<string, string>
+  peerDependencies?: Record<string, string>
+}
+
+function readPackageManifest(pkgPath: string): PackageManifest | null {
+  try {
+    return JSON.parse(readFileSync(pkgPath, "utf8")) as PackageManifest
+  } catch (err) {
+    if (
+      err instanceof Error &&
+      (err as NodeJS.ErrnoException).code === "ENOENT"
+    )
+      return null
+    throw err
+  }
+}
+
+function workspaceDepNames(manifest: PackageManifest): string[] {
+  const groups = [
+    manifest.dependencies,
+    manifest.devDependencies,
+    manifest.peerDependencies,
+  ]
+  const names: string[] = []
+  for (const group of groups) {
+    if (!group) continue
+    for (const [dep, version] of Object.entries(group)) {
+      if (version.startsWith("workspace:")) names.push(dep)
+    }
+  }
+  return names
+}
+
+function buildReverseDependents(
+  domains: readonly TestDomain[],
+  rootDir: string,
+): Map<string, string[]> {
+  const pkgToDomain = new Map<string, string>()
+  const domainManifests: Array<{ domain: string; manifest: PackageManifest }> =
+    []
+
+  for (const domain of domains) {
+    for (const dir of domain.paths) {
+      const manifest = readPackageManifest(join(rootDir, dir, "package.json"))
+      if (!manifest) continue
+      if (manifest.name) pkgToDomain.set(manifest.name, domain.name)
+      domainManifests.push({ domain: domain.name, manifest })
+    }
+  }
+
+  const dependents = new Map<string, string[]>()
+  for (const { domain, manifest } of domainManifests) {
+    for (const depName of workspaceDepNames(manifest)) {
+      const depDomain = pkgToDomain.get(depName)
+      if (!depDomain || depDomain === domain) continue
+      const list = dependents.get(depDomain) ?? []
+      if (!list.includes(domain)) list.push(domain)
+      dependents.set(depDomain, list)
+    }
+  }
+  return dependents
+}
+
+function expandWithDependents(
+  hit: Set<string>,
+  dependents: Map<string, string[]>,
+): void {
+  const queue = [...hit]
+  while (queue.length > 0) {
+    const current = queue.shift()
+    if (!current) continue
+    for (const dep of dependents.get(current) ?? []) {
+      if (!hit.has(dep)) {
+        hit.add(dep)
+        queue.push(dep)
+      }
+    }
+  }
+}
+
 /**
  * Resolves which test domains are affected by a list of changed file paths.
- * Root config, `types/`, or `packages/core/` changes fan out to all domains.
+ * Root config, `types/`, or `packages/core/` changes fan out to all domains,
+ * and workspace dependents (e.g. `apps/cli` -> `@dmrzl/nkrn`) are expanded
+ * transitively.
  */
 export function resolveAffectedDomains(
   changedFiles: readonly string[],
   domains: readonly TestDomain[] = TEST_DOMAINS,
+  rootDir = process.cwd(),
 ): readonly TestDomain[] {
   if (changedFiles.length === 0) return []
 
@@ -117,6 +204,7 @@ export function resolveAffectedDomains(
     }
   }
 
+  expandWithDependents(hit, buildReverseDependents(domains, rootDir))
   return domains.filter((d) => hit.has(d.name))
 }
 
@@ -278,11 +366,17 @@ export function computeConcurrency(
 export async function getChangedFiles(
   baseRef: string | null,
   cwd?: string,
+  env?: Record<string, string | undefined>,
 ): Promise<string[] | null> {
   const ref = baseRef ?? "origin/main"
   const proc = Bun.spawn(
     ["git", "diff", "--name-only", "-z", `${ref}...HEAD`],
-    { stdout: "pipe", stderr: "pipe", ...(cwd ? { cwd } : {}) },
+    {
+      stdout: "pipe",
+      stderr: "pipe",
+      ...(cwd ? { cwd } : {}),
+      ...(env ? { env } : {}),
+    },
   )
   const [stdout, stderr, exitCode] = await Promise.all([
     new Response(proc.stdout).text(),

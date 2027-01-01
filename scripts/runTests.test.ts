@@ -34,7 +34,10 @@ describe("runTests", () => {
 
   test("resolves affected domains and fans out on shared changes including bun.lock", () => {
     const nkrnOnly = resolveAffectedDomains(["packages/nkrn/src/index.ts"])
-    expect(nkrnOnly.map((d) => d.name)).toEqual(["nkrn"])
+    expect(nkrnOnly.map((d) => d.name)).toEqual(["nkrn", "cli"])
+
+    const cliOnly = resolveAffectedDomains(["apps/cli/src/index.ts"])
+    expect(cliOnly.map((d) => d.name)).toEqual(["cli"])
 
     const sharedTypes = resolveAffectedDomains(["types/core/index.ts"])
     expect(sharedTypes.length).toBe(TEST_DOMAINS.length)
@@ -47,8 +50,9 @@ describe("runTests", () => {
   })
 
   test("parses domain names, deduplicates repeats, handles --bail and --affected", () => {
-    const bareBail = parseRunArgs(["--bail", "nkrn"])
+    const bareBail = parseRunArgs(["--bail", "nkrn", "--verbose"])
     expect(bareBail.selected.map((d) => d.name)).toEqual(["nkrn"])
+    expect(bareBail.verbose).toBe(true)
     expect(bareBail.passthrough).toEqual(["--bail"])
 
     const numericBail = parseRunArgs(["--bail", "2", "nkrn"])
@@ -70,7 +74,7 @@ describe("runTests", () => {
       writeFileSync(join(tmp, "scripts", "a.test.ts"), "")
       expect(findTestFiles(tmp)).toEqual(["scripts/a.test.ts"])
 
-      if (process.getuid?.() !== 0) {
+      if (process.platform !== "win32" && process.getuid?.() !== 0) {
         const restricted = join(tmp, "restricted")
         mkdirSync(restricted)
         chmodSync(restricted, 0o000)
@@ -93,6 +97,7 @@ describe("runTests", () => {
     const git = (args: string[]) => {
       const p = Bun.spawnSync(["git", ...args], { cwd: tmp, env })
       if (!p.success) throw new Error(p.stderr.toString())
+      return p.stdout.toString().trim()
     }
     try {
       git(["init"])
@@ -101,12 +106,10 @@ describe("runTests", () => {
       writeFileSync(join(tmp, "README.md"), "init\n")
       git(["add", "README.md"])
       git(["commit", "-m", "init"])
-      const baseSha = Bun.spawnSync(["git", "rev-parse", "HEAD"], { cwd: tmp })
-        .stdout.toString()
-        .trim()
+      const baseSha = git(["rev-parse", "HEAD"])
 
-      expect(await getChangedFiles(baseSha, tmp)).toEqual([])
-      expect(await getChangedFiles("nonexistent-ref", tmp)).toBeNull()
+      expect(await getChangedFiles(baseSha, tmp, env)).toEqual([])
+      expect(await getChangedFiles("nonexistent-ref", tmp, env)).toBeNull()
 
       mkdirSync(join(tmp, "packages", "nkrn"), { recursive: true })
       const specialPath = "packages/nkrn/ café .ts"
@@ -114,7 +117,7 @@ describe("runTests", () => {
       git(["add", specialPath])
       git(["commit", "-m", "add special file"])
 
-      const changed = await getChangedFiles(baseSha, tmp)
+      const changed = await getChangedFiles(baseSha, tmp, env)
       expect(changed).toEqual([specialPath])
     } finally {
       rmSync(tmp, { recursive: true, force: true })

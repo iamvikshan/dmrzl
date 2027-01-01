@@ -51,7 +51,7 @@ permissions:
 jobs:
   prepare:
     name: Resolve Version & Release Metadata
-    # Ignore bot pushes and `[skip release]` commits so dependency bumps or
+    # ignore bot pushes and `[skip release]` commits so dependency bumps or
     # docs-only merges never cut a release while still letting CI and sync run.
     if: >-
       github.event_name == 'workflow_dispatch' || (!endsWith(github.actor,
@@ -119,7 +119,13 @@ jobs:
             exit 0
           fi
           COMMIT_MSG="$(git log -1 --pretty=%B)"
+          MARKER_COUNT="$(printf '%s\n' "$COMMIT_MSG" | grep -oF '[release:' | wc -l | tr -d ' ')"
           DIRECTIVES="$(printf '%s\n' "$COMMIT_MSG" | grep -oE '\[release:[^]]*\]' || true)"
+          DIRECTIVE_COUNT="$(printf '%s\n' "$DIRECTIVES" | grep -c . || true)"
+          if [ "$MARKER_COUNT" -ne "$DIRECTIVE_COUNT" ]; then
+            echo "Error: Unclosed or malformed [release: ...] directive in commit message. Close the bracket and use format '[release: ${PKG}-vX.Y.Z]'." >&2
+            exit 1
+          fi
           if [ -z "$DIRECTIVES" ]; then
             exit 0
           fi
@@ -132,12 +138,12 @@ jobs:
             fi
             if [[ "$TAG" =~ ^${PKG}-v?[0-9]+\.[0-9]+\.[0-9]+(-(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?$ ]]; then
               if [ -n "$MATCHED" ]; then
-                echo "Error: Multiple [release: ...] directives found for package '${PKG}'" >&2
+                echo "Error: Multiple [release: ...] directives found for package '${PKG}'. Keep exactly one directive per commit (e.g., '[release: ${PKG}-v1.2.3]')." >&2
                 exit 1
               fi
               MATCHED="$TAG"
             else
-              echo "Error: Invalid release directive '${DIR}' for package '${PKG}'" >&2
+              echo "Error: Invalid release directive '${DIR}' for package '${PKG}'. Use format '[release: ${PKG}-vX.Y.Z]' (optional SemVer prerelease suffix)." >&2
               exit 1
             fi
           done <<< "$DIRECTIVES"
@@ -213,7 +219,7 @@ jobs:
           INPUT_PRERELEASE: ${{ inputs.prerelease }}
           INPUT_DRAFT: ${{ inputs.draft }}
         run: |
-          # Draft is strictly opt-in via manual dispatch; any SemVer -suffix marks a prerelease.
+          # draft is strictly opt-in via manual dispatch; any SemVer -suffix marks a prerelease.
           DRAFT="false"
           PRERELEASE="false"
 
@@ -352,7 +358,7 @@ jobs:
           merge-multiple: true
           path: packages/${{ needs.prepare.outputs.package }}/dist/archives
 
-      # Manual draft: true is a GitHub-only preview (skips version bump and npm publish);
+      # manual draft: true is a GitHub-only preview (skips version bump and npm publish);
       # promote by dispatching again with draft: false and the exact same tag_override.
       - name: Update package.json version
         if: needs.prepare.outputs.is_draft != 'true'

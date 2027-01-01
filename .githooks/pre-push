@@ -34,8 +34,10 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   esac
   HAS_UPDATES=1
 
-  if [ "$local_sha" != "$HEAD_SHA" ]; then
-    echo "pre-push blocked: pushing commit ${local_sha} which differs from HEAD (${HEAD_SHA}). checkout the commit first so tests run against the exact tree being pushed." >&2
+  # allow ancestor commits so `gh stack push` can push parent + child branches together;
+  # tradeoff: local tests run against HEAD, while GitHub CI verifies each PR branch exact tree.
+  if [ "$local_sha" != "$HEAD_SHA" ] && ! git merge-base --is-ancestor "$local_sha" "$HEAD_SHA" 2>/dev/null; then
+    echo "pre-push blocked: pushing commit ${local_sha} which is neither HEAD (${HEAD_SHA}) nor an ancestor of HEAD. checkout the branch you are pushing so tests run against a compatible tree." >&2
     exit 1
   fi
 

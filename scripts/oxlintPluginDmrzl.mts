@@ -28,6 +28,10 @@ type AstNode = Node & {
   finalizer?: AstNode | null
   expression?: AstNode
   argument?: AstNode | null
+  left?: AstNode | null
+  right?: AstNode | null
+  test?: AstNode | null
+  expressions?: AstNode[]
   callee?: AstNode
   object?: AstNode
   property?: AstNode
@@ -54,13 +58,13 @@ const SUPPRESSION =
 
 const INTENTIONAL = /INTENTIONAL:\s*\S.{9,}/s
 const INTENTIONAL_LINE = /^INTENTIONAL:\s*\S.{9,}/s
-const TS_CODE = /^@ts-expect-error\s+TS\d{4,5}(?:\s|$)/
+const TS_CODE = /^@ts-expect-error\s+TS\d{4,5}(?:[:\s]|$)/
 const BLANKET_DISABLE = /^(?:es|ox)lint-disable(?!-(?:next-)?line)\b/
 const SCOPED_DISABLE = /^(?:es|ox)lint-disable-(?:next-)?line\b/
 const RULE_TOKEN = /^(?:[a-z0-9_-]+\/)?[a-z0-9_-]+$/i
 
 const ARCHAEOLOGY = [
-  /(?<!\b(?:is|are|was|were)\s)\b(?:this|it|we|they|that)\s+used to\b/i,
+  /(?<!\b(?:is|are|was|were|be|being|been)\s)\bused to\b/i,
   /\bno longer\b/i,
   /\bthe (?:old|former)\b/i,
   /\bthe (?:previous|original) [`'"A-Z]/,
@@ -176,13 +180,43 @@ const BODY_CONTAINERS = new Set([
   "CatchClause",
 ])
 
+const EXPRESSION_WRAPPERS = new Set([
+  "ExpressionStatement",
+  "ChainExpression",
+  "TSAsExpression",
+  "TSSatisfiesExpression",
+])
+
+const ARGUMENT_WRAPPERS = new Set([
+  "AwaitExpression",
+  "ReturnStatement",
+  "UnaryExpression",
+])
+
+function childExpressionNodes(
+  node: AstNode,
+): Array<AstNode | null | undefined> {
+  if (EXPRESSION_WRAPPERS.has(node.type)) return [node.expression]
+  if (ARGUMENT_WRAPPERS.has(node.type)) return [node.argument]
+  if (node.type === "LogicalExpression") return [node.left, node.right]
+  if (node.type === "ConditionalExpression") {
+    return [
+      node.test,
+      Array.isArray(node.consequent) ? undefined : node.consequent,
+      node.alternate,
+    ]
+  }
+  if (node.type === "SequenceExpression") {
+    return Array.isArray(node.expressions) ? node.expressions : []
+  }
+  return []
+}
+
 function childControlFlowNodes(
   node: AstNode,
 ): Array<AstNode | null | undefined> {
-  if (node.type === "ExpressionStatement") return [node.expression]
-  if (node.type === "AwaitExpression" || node.type === "ReturnStatement") {
-    return [node.argument]
-  }
+  const exprChildren = childExpressionNodes(node)
+  if (exprChildren.length > 0) return exprChildren
   if (node.type === "BlockStatement")
     return Array.isArray(node.body) ? node.body : []
   if (node.type === "IfStatement") {
@@ -220,26 +254,25 @@ function lineBounds(loc?: Loc): [number, number] | null {
   return [start, end ?? start]
 }
 
-function isIntentionalInRange(
-  comment: Comment,
-  startLine: number,
-  endLine: number,
-): boolean {
-  const bounds = lineBounds(comment.loc)
-  if (!bounds) return false
-  return (
-    bounds[0] >= startLine &&
-    bounds[1] <= endLine &&
-    INTENTIONAL.test(comment.value)
-  )
+function isCommentWithinNode(comment: Comment, node: Node): boolean {
+  if (comment.range && node.range) {
+    return (
+      comment.range[0] >= node.range[0] && comment.range[1] <= node.range[1]
+    )
+  }
+  const cBounds = lineBounds(comment.loc)
+  const nBounds = lineBounds(node.loc)
+  if (!cBounds || !nBounds) return false
+  return cBounds[0] >= nBounds[0] && cBounds[1] <= nBounds[1]
 }
 
 function catchHasIntentionalComment(context: Context, node: Node): boolean {
-  const bounds = lineBounds(node.loc)
   const getComments = context.sourceCode?.getAllComments
-  if (!bounds || !getComments) return false
+  if (!getComments) return false
   const comments = getComments.call(context.sourceCode)
-  return comments.some((c) => isIntentionalInRange(c, bounds[0], bounds[1]))
+  return comments.some(
+    (c) => isCommentWithinNode(c, node) && INTENTIONAL.test(c.value),
+  )
 }
 
 const noEmoji = {
