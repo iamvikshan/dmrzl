@@ -82,6 +82,70 @@ describe("schema defaults and branch pattern matching", () => {
     expect(matchBranchPattern("123-fix-bug", "^\\d+-")).toBe(true)
     expect(matchBranchPattern("PROJ-42-auth", "^[a-zA-Z]+-\\d+")).toBe(true)
     expect(matchBranchPattern("main", "^\\d+-")).toBe(false)
+    expect(() => matchBranchPattern("main", "^[unclosed")).toThrow(
+      'invalid branch pattern regex "^[unclosed"',
+    )
+  })
+
+  it("rejects invalid ^... regexes in branch and botBranches schemas", () => {
+    const { logger } = createSilentLogger()
+    const badPatternPath = makeTempConfig(`
+github:
+  enabled: true
+  sync:
+    branches:
+      enabled: true
+      protected: true
+      pattern: "^[unclosed"
+    tags:
+      enabled: false
+    releases:
+      enabled: false
+    pullRequests:
+      enabled: false
+    issues:
+      enabled: false
+gitlab:
+  enabled: false
+`)
+    expect(() =>
+      loadConfig({
+        configPath: badPatternPath,
+        env: { GH_TOKEN: "ghp_1", GITHUB_REPOSITORY: "iamvikshan/dmrzl" },
+        logger,
+      }),
+    ).toThrow("invalid branch pattern regex")
+
+    const badBotPath = makeTempConfig(`
+github:
+  enabled: true
+  sync:
+    branches:
+      enabled: true
+      protected: true
+      pattern: "*"
+      botBranches:
+        strategy: delete-orphaned
+        patterns:
+          - "^[unclosed"
+    tags:
+      enabled: false
+    releases:
+      enabled: false
+    pullRequests:
+      enabled: false
+    issues:
+      enabled: false
+gitlab:
+  enabled: false
+`)
+    expect(() =>
+      loadConfig({
+        configPath: badBotPath,
+        env: { GH_TOKEN: "ghp_1", GITHUB_REPOSITORY: "iamvikshan/dmrzl" },
+        logger,
+      }),
+    ).toThrow("invalid branch pattern regex")
   })
 })
 

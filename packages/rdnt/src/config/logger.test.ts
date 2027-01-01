@@ -53,23 +53,27 @@ describe("createLogger", () => {
     expect(out.info).toContain("[rdnt] [debug] visible")
   })
 
-  it("escapes CR, LF, and percent in GitHub Actions mode including info", () => {
+  it("preserves percent on GHA info, neutralizes ##[ in scope and message, and emits commands on stdout", () => {
     const out = captureConsole()
-    const log = createLogger("rdnt", {
+    const log = createLogger("rdnt##[bad", {
       GITHUB_ACTIONS: "true",
       ACTIONS_STEP_DEBUG: "true",
     })
-    log.info("100%\r\n::error::spoofed")
+    log.info(".github/sync-100%.yml\r\n::error::spoofed ##[error]injected")
     log.debug("dbg\nnext")
-    log.warning("warn\rnext")
+    log.warning("warn\rnext%100")
     log.error("err%done")
     log.maskSecret("tok\n100%")
 
-    expect(out.info[0]).toBe("[rdnt] 100%25%0D%0A::error::spoofed")
-    expect(out.info[1]).toBe("::debug::[rdnt] dbg%0Anext")
-    expect(out.warn[0]).toBe("::warning::[rdnt] warn%0Dnext")
-    expect(out.error[0]).toBe("::error::[rdnt] err%25done")
-    expect(out.info[2]).toBe("::add-mask::tok%0A100%25")
+    expect(out.info[0]).toBe(
+      "[rdnt##\\[bad] .github/sync-100%.yml%0D%0A::error::spoofed ##\\[error]injected",
+    )
+    expect(out.info[1]).toBe("::debug::[rdnt##[bad] dbg%0Anext")
+    expect(out.info[2]).toBe("::warning::[rdnt##[bad] warn%0Dnext%25100")
+    expect(out.info[3]).toBe("::error::[rdnt##[bad] err%25done")
+    expect(out.info[4]).toBe("::add-mask::tok%0A100%25")
+    expect(out.warn).toEqual([])
+    expect(out.error).toEqual([])
   })
 
   it("emits ::endgroup:: even when group callback rejects", async () => {

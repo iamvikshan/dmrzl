@@ -67,9 +67,9 @@ describe("HttpClient", () => {
       expect(String(input)).toBe("https://api.example.com/graphql")
       expect(init?.method).toBe("POST")
       expect(init?.redirect).toBe("manual")
-      const headers = init?.headers as Record<string, string>
-      expect(headers.Authorization).toBe("Bearer tok")
-      expect(headers["Content-Type"]).toBe("application/json")
+      const headers = new Headers(init?.headers)
+      expect(headers.get("authorization")).toBe("Bearer tok")
+      expect(headers.get("content-type")).toBe("application/json")
       expect(
         JSON.parse(typeof init?.body === "string" ? init.body : "{}"),
       ).toEqual({
@@ -291,6 +291,125 @@ describe("HttpClient", () => {
       .catch((error: unknown) => error)
     expect(hopErr).toBeInstanceOf(ApiError)
     expect((hopErr as ApiError).message).toContain("Too many redirects")
+  })
+
+  it("rejects non-integer or non-positive maxPages on both pagination methods", async () => {
+    const client = createMockClient(() =>
+      Promise.resolve(new Response("{}", { status: 200 })),
+    )
+    for (const bad of [Number.NaN, 0, -1, 1.5, Number.POSITIVE_INFINITY]) {
+      const gqlErr = await client
+        .paginateGraphQL("query { a }", {}, () => null, { maxPages: bad })
+        .catch((error: unknown) => error)
+      expect(gqlErr).toBeInstanceOf(RangeError)
+
+      const restErr = await client
+        .paginateRest("items", 10, { maxPages: bad })
+        .catch((error: unknown) => error)
+      expect(restErr).toBeInstanceOf(RangeError)
+    }
+  })
+
+  it("applies Fetch redirect method/header rules, ignores 304, and forwards auth on same-origin hops", async () => {
+    type SeenReq = {
+      path: string
+      method: string
+      body: string
+      contentType: string | null
+      auth: string | null
+    }
+    const seen: SeenReq[] = []
+    const routes: Record<string, { status: number; location: string }> = {
+      "/r303": { status: 303, location: "/target" },
+      "/r301": { status: 301, location: "/target" },
+      "/r302": { status: 302, location: "/target" },
+      "/r307": { status: 307, location: "/target" },
+      "/r308": { status: 308, location: "/target" },
+      "/chain": { status: 307, location: "/r303" },
+      "/r304": { status: 304, location: "/target" },
+    }
+
+    const server = Bun.serve({
+      port: 0,
+      async fetch(req) {
+        const path = new URL(req.url).pathname
+        seen.push({
+          path,
+          method: req.method,
+          body: await req.text(),
+          contentType: req.headers.get("content-type"),
+          auth: req.headers.get("authorization"),
+        })
+        const hit = routes[path]
+        if (hit) {
+          return new Response(null, {
+            status: hit.status,
+            headers: { location: hit.location },
+          })
+        }
+        return new Response(JSON.stringify({ ok: true }), { status: 200 })
+      },
+    })
+    servers.push(server)
+
+    const client = new HttpClient({
+      baseUrl: `http://127.0.0.1:${server.port}`,
+      graphqlUrl: `http://127.0.0.1:${server.port}/graphql`,
+      headers: { Authorization: "Bearer same-origin-tok" },
+    })
+
+    const run = async (
+      method: "GET" | "POST" | "PUT",
+      path: string,
+      body?: unknown,
+    ): Promise<SeenReq[]> => {
+      seen.length = 0
+      await client.rest(method, path, body)
+      return [...seen]
+    }
+
+    const r303Post = await run("POST", "/r303", { hello: "world" })
+    expect(r303Post[1]).toMatchObject({
+      method: "GET",
+      body: "",
+      contentType: null,
+      auth: "Bearer same-origin-tok",
+    })
+
+    const r303Put = await run("PUT", "/r303", { hello: "put" })
+    expect(r303Put[1]).toMatchObject({
+      method: "GET",
+      body: "",
+      contentType: null,
+    })
+
+    for (const path of ["/r301", "/r302"]) {
+      const postHops = await run("POST", path, { a: 1 })
+      expect(postHops[1]).toMatchObject({ method: "GET", body: "" })
+      const putHops = await run("PUT", path, { a: 2 })
+      expect(putHops[1]).toMatchObject({ method: "PUT", body: '{"a":2}' })
+    }
+
+    for (const path of ["/r307", "/r308"]) {
+      const keepHops = await run("POST", path, { keep: true })
+      expect(keepHops[1]).toMatchObject({
+        method: "POST",
+        body: '{"keep":true}',
+        contentType: "application/json",
+        auth: "Bearer same-origin-tok",
+      })
+    }
+
+    const chain = await run("POST", "/chain", { multi: 1 })
+    expect(chain.map((s) => s.method)).toEqual(["POST", "POST", "GET"])
+    expect(chain[1]).toMatchObject({ body: '{"multi":1}' })
+    expect(chain[2]).toMatchObject({ body: "", contentType: null })
+
+    const err304 = await client
+      .rest("GET", "/r304")
+      .catch((error: unknown) => error)
+    expect(err304).toBeInstanceOf(ApiError)
+    expect((err304 as ApiError).status).toBe(304)
   })
 
   it("handles 204 No Content and JSON responses in REST calls", async () => {

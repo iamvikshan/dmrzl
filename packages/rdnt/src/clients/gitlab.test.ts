@@ -17,6 +17,7 @@ function createClient(
 
 describe("GitLabClient", () => {
   it("excludes confidential issues and filters internal/system notes across paginated notes", async () => {
+    let followUpCalls = 0
     const client = createClient((_input, init) => {
       const body = JSON.parse(
         typeof init?.body === "string" ? init.body : "{}",
@@ -25,6 +26,9 @@ describe("GitLabClient", () => {
         variables: { cursor?: string | null; iid?: string }
       }
       if (body.query.includes("issue(iid: $iid)")) {
+        followUpCalls += 1
+        expect(body.variables.iid).toBe("2")
+        expect(body.variables.cursor).toBe("nc1")
         return Promise.resolve(
           new Response(
             JSON.stringify({
@@ -130,7 +134,14 @@ describe("GitLabClient", () => {
     expect(issues[0]?.number).toBe(2)
     expect(issues[0]?.comments).toHaveLength(1)
     expect(issues[0]?.comments?.[0]?.id).toBe(12)
-    expect(issues[0]?.comments?.[0]?.body).toBe("public comment on page 2")
+    expect(followUpCalls).toBe(1)
+    expect(issues[0]?.state).toBe("open")
+    expect(issues[0]?.labels).toEqual(["bug"])
+    expect(issues[0]?.comments?.[0]).toMatchObject({
+      body: "public comment on page 2",
+      author: "vik",
+      sourceUrl: "https://gitlab.com/iamvikshan/dmrzl/-/issues/2#note_12",
+    })
   })
 
   it("preserves internal visibility", async () => {
@@ -237,18 +248,6 @@ describe("GitLabClient", () => {
 
     const branches = await client.fetchBranches()
     expect(branches.map((b) => b.name)).toEqual(["main", "feat/a"])
-  })
-
-  it("fails closed on updateBranch over REST", async () => {
-    const client = createClient(() =>
-      Promise.resolve(new Response("should not be called", { status: 500 })),
-    )
-
-    const err = await client
-      .updateBranch("feat/x", "newsha")
-      .catch((error: unknown) => error)
-    expect(err).toBeInstanceOf(Error)
-    expect((err as Error).message).toContain("use git push")
   })
 
   it("maps GraphQL merge requests and filters internal/system notes", async () => {

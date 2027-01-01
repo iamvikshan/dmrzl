@@ -371,14 +371,6 @@ export class GitLabClient implements SyncClient {
     )
   }
 
-  updateBranch(_name: string, _sha: string): Promise<void> {
-    return Promise.reject(
-      new Error(
-        "GitLabClient.updateBranch is disabled over REST to prevent delete-before-create ref loss; use git push --force-with-lease instead.",
-      ),
-    )
-  }
-
   async deleteBranch(name: string): Promise<void> {
     await this.http.rest(
       "DELETE",

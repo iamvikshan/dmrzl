@@ -169,11 +169,6 @@ export type SyncClient = {
   updateDescription(description: string): Promise<void>
   fetchBranches(filter?: BranchFilterOptions): Promise<Branch[]>
   createBranch(name: string, sha: string): Promise<void>
-  updateBranch(
-    name: string,
-    sha: string,
-    options?: UpdateBranchOptions,
-  ): Promise<void>
   deleteBranch(name: string): Promise<void>
   commitExists(sha: string): Promise<boolean>
   fetchTags(): Promise<Tag[]>

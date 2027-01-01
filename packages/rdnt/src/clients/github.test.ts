@@ -90,6 +90,8 @@ describe("GitHubClient", () => {
   })
 
   it("fetches issues with open/closed states and paginates nested labels and comments", async () => {
+    let labelFollowUps = 0
+    let commentFollowUps = 0
     const first50Labels = Array.from({ length: 50 }, (_, i) => ({
       name: `lbl-${i}`,
     }))
@@ -101,6 +103,9 @@ describe("GitHubClient", () => {
         body.query.includes("node(id: $id)") &&
         body.query.includes("labels")
       ) {
+        labelFollowUps += 1
+        expect(body.variables.id).toBe("I_node7")
+        expect(body.variables.cursor).toBe("lc1")
         return Promise.resolve(
           new Response(
             JSON.stringify({
@@ -120,6 +125,9 @@ describe("GitHubClient", () => {
         body.query.includes("node(id: $id)") &&
         body.query.includes("comments")
       ) {
+        commentFollowUps += 1
+        expect(body.variables.id).toBe("I_node7")
+        expect(body.variables.cursor).toBe("cc1")
         return Promise.resolve(
           new Response(
             JSON.stringify({
@@ -201,6 +209,8 @@ describe("GitHubClient", () => {
     })
 
     const issues = await client.fetchIssues({ includeComments: true })
+    expect(labelFollowUps).toBe(1)
+    expect(commentFollowUps).toBe(1)
     expect(issues).toHaveLength(2)
     expect(issues[0]?.state).toBe("open")
     expect(issues[0]?.labels).toHaveLength(51)
@@ -210,11 +220,17 @@ describe("GitHubClient", () => {
   })
 
   it("paginates nested releaseAssets by node id including draft releases", async () => {
+    let releaseCalls = 0
     const client = createClient((_input, init) => {
+      releaseCalls += 1
       const body = JSON.parse(
         typeof init?.body === "string" ? init.body : "{}",
-      ) as { query: string }
+      ) as { query: string; variables: { cursor?: string | null; id?: string } }
       if (body.query.includes("node(id: $id)")) {
+        expect(body.query).toContain("... on Release")
+        expect(body.query).toContain("releaseAssets")
+        expect(body.variables.id).toBe("RE_draft1")
+        expect(body.variables.cursor).toBe("ac1")
         return Promise.resolve(
           new Response(
             JSON.stringify({
@@ -237,6 +253,7 @@ describe("GitHubClient", () => {
           ),
         )
       }
+      expect(body.variables.cursor).toBeNull()
       return Promise.resolve(
         new Response(
           JSON.stringify({
@@ -278,6 +295,7 @@ describe("GitHubClient", () => {
     })
 
     const releases = await client.fetchReleases()
+    expect(releaseCalls).toBe(2)
     expect(releases).toHaveLength(1)
     expect(releases[0]?.id).toBe("RE_draft1")
     expect(releases[0]?.draft).toBe(true)

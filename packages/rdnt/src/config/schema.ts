@@ -36,10 +36,33 @@ export const PROTECTED_BRANCHES: readonly string[] = [
   "release",
 ]
 
+/** Validates an explicit regex (`^...`) branch pattern; globs always pass. */
+export function validateBranchPattern(
+  pattern: string,
+): { ok: true } | { ok: false; message: string } {
+  if (!pattern.startsWith("^")) return { ok: true }
+  try {
+    new RegExp(pattern)
+    return { ok: true }
+  } catch (error) {
+    // INTENTIONAL: return regex syntax error to schema validator and caller
+    return {
+      ok: false,
+      message: error instanceof Error ? error.message : String(error),
+    }
+  }
+}
+
 /** Matches a branch name against a glob (`*`) or explicit regex (`^...`). */
 export function matchBranchPattern(name: string, pattern?: string): boolean {
   if (!pattern || pattern === "*") return true
   if (pattern.startsWith("^")) {
+    const check = validateBranchPattern(pattern)
+    if (!check.ok) {
+      throw new Error(
+        `invalid branch pattern regex "${pattern}": ${check.message}`,
+      )
+    }
     return new RegExp(pattern).test(name)
   }
   const escaped = pattern
@@ -82,13 +105,25 @@ export const BotBranchConfigSchema = z.object({
   strategy: z
     .enum(["delete-orphaned", "sync", "skip"])
     .default("delete-orphaned"),
-  patterns: z.array(z.string()).default([]),
+  patterns: z
+    .array(
+      z
+        .string()
+        .refine((pattern) => validateBranchPattern(pattern).ok, {
+          message: "invalid branch pattern regex",
+        }),
+    )
+    .default([]),
 })
 
 export const BranchConfigSchema = z.object({
   enabled: z.boolean(),
   protected: z.boolean(),
-  pattern: z.string(),
+  pattern: z
+    .string()
+    .refine((pattern) => validateBranchPattern(pattern).ok, {
+      message: "invalid branch pattern regex",
+    }),
   historySync: z
     .object({
       enabled: z.boolean().default(true),

@@ -24,6 +24,13 @@ function isDebugEnabled(env: Record<string, string | undefined>): boolean {
   )
 }
 
+function escapePlainLine(value: string): string {
+  return value
+    .replaceAll("\r", "%0D")
+    .replaceAll("\n", "%0A")
+    .replaceAll("##[", "##\\[")
+}
+
 function escapeCommandValue(value: string): string {
   return value
     .replaceAll("%", "%25")
@@ -42,7 +49,7 @@ export function createLogger(
   return {
     info(message: string) {
       if (gha) {
-        console.info(escapeCommandValue(`${prefix} ${message}`))
+        console.info(escapePlainLine(`${prefix} ${message}`))
       } else {
         console.info(`${prefix} ${message}`)
       }
@@ -57,14 +64,14 @@ export function createLogger(
     },
     warning(message: string) {
       if (gha) {
-        console.warn(`::warning::${escapeCommandValue(`${prefix} ${message}`)}`)
+        console.info(`::warning::${escapeCommandValue(`${prefix} ${message}`)}`)
       } else {
         console.warn(`${prefix} warning: ${message}`)
       }
     },
     error(message: string) {
       if (gha) {
-        console.error(`::error::${escapeCommandValue(`${prefix} ${message}`)}`)
+        console.info(`::error::${escapeCommandValue(`${prefix} ${message}`)}`)
       } else {
         console.error(`${prefix} error: ${message}`)
       }

@@ -4,6 +4,40 @@ import { assertSafeEndpointUrl } from "../config/git"
 
 const MAX_REDIRECT_HOPS = 3
 const DEFAULT_MAX_PAGES = 1000
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308])
+const BODY_HEADERS = [
+  "content-encoding",
+  "content-language",
+  "content-location",
+  "content-type",
+  "content-length",
+] as const
+
+function assertValidMaxPages(maxPages: number): void {
+  if (!Number.isInteger(maxPages) || maxPages < 1) {
+    throw new RangeError(
+      `maxPages must be a finite positive integer (received ${String(maxPages)})`,
+    )
+  }
+}
+
+function applyRedirectRewrite(
+  status: number,
+  method: string,
+  body: RequestInit["body"],
+  headers: Headers,
+): { method: string; body: RequestInit["body"] } {
+  const shouldRewriteToGet =
+    (status === 303 && method !== "GET" && method !== "HEAD") ||
+    ((status === 301 || status === 302) && method === "POST")
+  if (!shouldRewriteToGet) {
+    return { method, body }
+  }
+  for (const header of BODY_HEADERS) {
+    headers.delete(header)
+  }
+  return { method: "GET", body: undefined }
+}
 
 export type FetchLike = (
   input: string | URL,
@@ -61,16 +95,23 @@ export class HttpClient {
     init: RequestInit,
   ): Promise<Response> {
     const origin = new URL(initialUrl).origin
+    const headers = new Headers(init.headers)
     let currentUrl = initialUrl
+    let method = (init.method ?? "GET").toUpperCase()
+    let body = init.body
 
     for (let hop = 0; hop <= MAX_REDIRECT_HOPS; hop++) {
-      const response = await this.fetchFn(currentUrl, {
-        ...init,
-        redirect: "manual",
-      })
-      if (response.status < 300 || response.status >= 400) {
+      const hopInit: RequestInit =
+        body !== undefined
+          ? { method, headers, redirect: "manual", body }
+          : { method, headers, redirect: "manual" }
+
+      const response = await this.fetchFn(currentUrl, hopInit)
+      if (!REDIRECT_STATUSES.has(response.status)) {
         return response
       }
+
+      await response.body?.cancel()
 
       const location = response.headers.get("location")?.trim()
       if (!location) {
@@ -98,6 +139,15 @@ export class HttpClient {
           currentUrl,
         )
       }
+
+      const rewritten = applyRedirectRewrite(
+        response.status,
+        method,
+        body,
+        headers,
+      )
+      method = rewritten.method
+      body = rewritten.body
       currentUrl = nextUrl.toString()
     }
 
@@ -158,6 +208,7 @@ export class HttpClient {
   ): Promise<TNode[]> {
     const items: TNode[] = []
     const maxPages = options?.maxPages ?? DEFAULT_MAX_PAGES
+    assertValidMaxPages(maxPages)
     const seenCursors = new Set<string>()
     let cursor: string | null = options?.initialCursor ?? null
     if (cursor !== null && cursor.length > 0) {
@@ -224,6 +275,7 @@ export class HttpClient {
   ): Promise<T[]> {
     const items: T[] = []
     const maxPages = options?.maxPages ?? DEFAULT_MAX_PAGES
+    assertValidMaxPages(maxPages)
     const sep = path.includes("?") ? "&" : "?"
     const seenPages = new Set<string>()
     let nextPage: string | null = "1"
