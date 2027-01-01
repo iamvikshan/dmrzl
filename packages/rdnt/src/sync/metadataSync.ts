@@ -15,7 +15,7 @@ export async function syncDescription(
   ])
   const desired = sourceInfo.description?.trim() ?? ""
   const current = targetInfo.description?.trim() ?? ""
-  if (desired === current || desired.length === 0) {
+  if (desired === current) {
     return { updated: false }
   }
   if (options.dryRun) {

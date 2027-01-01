@@ -3,7 +3,12 @@
 import type { Release, ReleaseConfig, SyncClient } from "#types/rdnt"
 
 import type { ScopedLogger } from "../config/logger"
-import { matchBranchPattern } from "../config/schema"
+import {
+  DEFAULT_LATEST_RELEASE_STRATEGY,
+  matchBranchPattern,
+  validateBranchPattern,
+} from "../config/schema"
+import { createTargetCommitResolver } from "./commitResolution"
 import { emptyStepResult, type SyncStepResult } from "./types"
 
 function shouldSkipRelease(release: Release, config: ReleaseConfig): boolean {
@@ -30,7 +35,12 @@ async function syncExistingRelease(
   result: SyncStepResult,
   options: { dryRun?: boolean; logger?: ScopedLogger },
 ): Promise<void> {
-  if (existing.name === release.name && existing.body === release.body) {
+  if (
+    existing.name === release.name &&
+    existing.body === release.body &&
+    existing.draft === release.draft &&
+    existing.prerelease === release.prerelease
+  ) {
     result.skipped += 1
     return
   }
@@ -47,29 +57,64 @@ async function syncExistingRelease(
   }
 }
 
+async function resolveReleaseCommit(
+  release: Release,
+  target: SyncClient,
+  config: ReleaseConfig,
+  resolveLatestCommit: () => Promise<string | null>,
+  logger?: ScopedLogger,
+): Promise<{ proceed: true; commitSha?: string } | { proceed: false }> {
+  if (
+    config.divergentCommitStrategy === "create-anyway" ||
+    !release.commitSha
+  ) {
+    return release.commitSha
+      ? { proceed: true, commitSha: release.commitSha }
+      : { proceed: true }
+  }
+  const existsOnTarget = await target.commitExists(release.commitSha)
+  if (existsOnTarget) return { proceed: true, commitSha: release.commitSha }
+
+  if (config.divergentCommitStrategy === "skip") {
+    logger?.warning(
+      `skipping release "${release.tag}": commit ${release.commitSha} not found on target`,
+    )
+    return { proceed: false }
+  }
+  const latestSha = await resolveLatestCommit()
+  return latestSha
+    ? { proceed: true, commitSha: latestSha }
+    : { proceed: false }
+}
+
 async function syncNewRelease(
   target: SyncClient,
   release: Release,
   config: ReleaseConfig,
+  resolveLatestCommit: () => Promise<string | null>,
   result: SyncStepResult,
   options: { dryRun?: boolean; logger?: ScopedLogger },
 ): Promise<void> {
-  if (config.divergentCommitStrategy === "skip" && release.commitSha) {
-    const existsOnTarget = await target.commitExists(release.commitSha)
-    if (!existsOnTarget) {
-      options.logger?.warning(
-        `skipping release "${release.tag}": commit ${release.commitSha} not found on target`,
-      )
+  try {
+    const resolved = await resolveReleaseCommit(
+      release,
+      target,
+      config,
+      resolveLatestCommit,
+      options.logger,
+    )
+    if (!resolved.proceed) {
       result.skipped += 1
       return
     }
-  }
-  if (options.dryRun) {
-    result.created += 1
-    return
-  }
-  try {
-    await target.createRelease(release)
+    if (options.dryRun) {
+      result.created += 1
+      return
+    }
+    const payload: Release = resolved.commitSha
+      ? { ...release, commitSha: resolved.commitSha }
+      : release
+    await target.createRelease(payload)
     result.created += 1
   } catch (error) {
     // INTENTIONAL: logged via scoped logger and recorded in result.errors
@@ -86,6 +131,20 @@ export async function syncReleases(
   const result = emptyStepResult()
   if (!config.enabled) return result
 
+  const patternCheck = validateBranchPattern(config.pattern)
+  if (!patternCheck.ok) {
+    const message = `invalid release pattern "${config.pattern}": ${patternCheck.message}`
+    options.logger?.error(message)
+    result.errors.push(message)
+    return result
+  }
+
+  if (config.latestReleaseStrategy !== DEFAULT_LATEST_RELEASE_STRATEGY) {
+    options.logger?.warning(
+      `releases.latestReleaseStrategy="${config.latestReleaseStrategy}" is not implemented yet; deferred to PR 4`,
+    )
+  }
+
   const [sourceReleases, targetReleases] = await Promise.all([
     source.fetchReleases(),
     target.fetchReleases(),
@@ -93,6 +152,7 @@ export async function syncReleases(
   const targetByTag = new Map<string, Release>(
     targetReleases.map((release) => [release.tag, release]),
   )
+  const resolveLatestCommit = createTargetCommitResolver(target, options.logger)
 
   for (const release of sourceReleases) {
     if (shouldSkipRelease(release, config)) {
@@ -103,7 +163,14 @@ export async function syncReleases(
     if (existing) {
       await syncExistingRelease(target, release, existing, result, options)
     } else {
-      await syncNewRelease(target, release, config, result, options)
+      await syncNewRelease(
+        target,
+        release,
+        config,
+        resolveLatestCommit,
+        result,
+        options,
+      )
     }
   }
 

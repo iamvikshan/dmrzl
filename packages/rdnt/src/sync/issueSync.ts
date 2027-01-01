@@ -86,7 +86,8 @@ async function upsertIssue(
 
   if (options.dryRun) {
     issuesResult.created += 1
-    return undefined
+    // Placeholder target number so dry-run still counts pending comment creations
+    return 0
   }
   try {
     const createdNumber = await target.createIssue({
@@ -96,6 +97,24 @@ async function upsertIssue(
       state: desiredState,
     })
     issuesResult.created += 1
+    if (desiredState === "closed") {
+      try {
+        await target.updateIssue(createdNumber, {
+          ...issue,
+          body: desiredBody,
+          labels: desiredLabels,
+          state: "closed",
+        })
+      } catch (error) {
+        // INTENTIONAL: creation succeeded; record close failure and still return createdNumber
+        recordIssueError(
+          issuesResult,
+          `issue #${createdNumber} (close after create)`,
+          error,
+          options.logger,
+        )
+      }
+    }
     return createdNumber
   } catch (error) {
     // INTENTIONAL: logged via scoped logger and recorded in result.errors

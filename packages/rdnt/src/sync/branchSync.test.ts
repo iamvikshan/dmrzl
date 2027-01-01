@@ -97,6 +97,10 @@ describe("syncBranches", () => {
       cwd: work,
       env,
     })
+    await execGit(["push", targetBare, "HEAD:refs/heads/dependabot/old"], {
+      cwd: work,
+      env,
+    })
 
     const config: BranchConfig = {
       enabled: true,
@@ -112,7 +116,7 @@ describe("syncBranches", () => {
       ]),
       targetClient: stubClient(
         "gitlab",
-        [{ name: "dependabot/old", sha: "deadbeef", protected: false }],
+        [{ name: "dependabot/old", sha: v1Sha, protected: false }],
         deleted,
       ),
       sourceRemoteUrl: sourceBare,
@@ -124,7 +128,7 @@ describe("syncBranches", () => {
     expect(createResult.created).toBe(1)
     expect(createResult.deleted).toBe(1)
     expect(createResult.errors).toEqual([])
-    expect(deleted).toEqual(["dependabot/old"])
+    expect(deleted).toEqual([])
 
     // Advance source commit to v2
     writeFileSync(join(work, "a.txt"), "v2\n")

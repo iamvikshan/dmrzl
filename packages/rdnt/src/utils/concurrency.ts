@@ -20,9 +20,8 @@ export async function mapWithConcurrency<T, R>(
     while (nextIndex < items.length) {
       const idx = nextIndex
       nextIndex += 1
-      const item = items[idx]
-      if (item !== undefined) {
-        results[idx] = await fn(item, idx)
+      if (idx in items) {
+        results[idx] = await fn(items[idx] as T, idx)
       }
     }
   }

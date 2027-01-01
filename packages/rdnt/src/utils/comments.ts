@@ -12,6 +12,59 @@ import {
 } from "./markdown"
 import { appendSyncMeta, type SyncPlatform } from "./syncMetadata"
 
+function escapeProseSegment(segment: string): string {
+  return segment.replaceAll(/@(\w+)/g, "\\@$1").replaceAll(/#(\d+)/g, "\\#$1")
+}
+
+/**
+ * Escapes mentions and issue refs in prose while preserving inline code spans,
+ * `<...>` autolinks, and inline link destinations.
+ */
+function escapeLinePreservingProtectedSpans(line: string): string {
+  let out = ""
+  let i = 0
+  while (i < line.length) {
+    const ch = line[i]
+    if (ch === "`") {
+      let tickEnd = i
+      while (line[tickEnd] === "`") tickEnd += 1
+      const fence = line.slice(i, tickEnd)
+      const closeIdx = line.indexOf(fence, tickEnd)
+      if (closeIdx !== -1) {
+        out += line.slice(i, closeIdx + fence.length)
+        i = closeIdx + fence.length
+        continue
+      }
+      out += fence
+      i = tickEnd
+      continue
+    }
+    if (ch === "<") {
+      const autolink = /^<(?:https?:\/\/|mailto:)[^>\s]+>/.exec(line.slice(i))
+      if (autolink) {
+        out += autolink[0]
+        i += autolink[0].length
+        continue
+      }
+    }
+    if (ch === "]" && line[i + 1] === "(") {
+      const dest = /^\]\((?:[^()\s]|\([^()]*\))*\)/.exec(line.slice(i))
+      if (dest) {
+        out += dest[0]
+        i += dest[0].length
+        continue
+      }
+    }
+    const nextSpecial = line.slice(i + 1).search(/[`<\]]/)
+    const end = nextSpecial === -1 ? line.length : i + 1 + nextSpecial
+    out += escapeProseSegment(line.slice(i, end))
+    i = end
+  }
+  return out
+}
+
+const REF_DEF_RE = /^[ ]{0,3}\[[^\]]+\]:[ \t]+/
+
 function escapeMentionsAndRefs(body: string): string {
   if (!body) return body
   const normalized = body.replaceAll(/\r\n?/g, "\n")
@@ -19,9 +72,9 @@ function escapeMentionsAndRefs(body: string): string {
   return normalized
     .split("\n")
     .map((line, idx) =>
-      codeLines.has(idx)
+      codeLines.has(idx) || REF_DEF_RE.test(line)
         ? line
-        : line.replaceAll(/@(\w+)/g, "\\@$1").replaceAll(/#(\d+)/g, "\\#$1"),
+        : escapeLinePreservingProtectedSpans(line),
     )
     .join("\n")
 }
@@ -33,13 +86,17 @@ function formatDateOnly(iso: string | undefined): string | null {
   return parsed.toISOString().split("T")[0] ?? null
 }
 
+function formatAuthorBadge(author: string | undefined): string {
+  return `\`@${author ?? "unknown"}\``
+}
+
 function formatQuoted(
   comment: Comment,
   platformLabel: string,
   options: CommentSyncConfig,
 ): string {
   const author = options.attribution.includeAuthor
-    ? `@${comment.author ?? "unknown"}`
+    ? formatAuthorBadge(comment.author)
     : "author"
   let header = `**Comment by ${author} on ${platformLabel}**`
   if (options.attribution.includeSourceLink && comment.sourceUrl) {
@@ -68,7 +125,7 @@ function formatInline(
   options: CommentSyncConfig,
 ): string {
   const author = options.attribution.includeAuthor
-    ? `**@${comment.author ?? "unknown"}** `
+    ? `**${formatAuthorBadge(comment.author)}** `
     : ""
   let prefix = `${author}(${platformLabel}): `
   if (options.attribution.includeSourceLink && comment.sourceUrl) {
@@ -86,7 +143,7 @@ function formatMinimal(comment: Comment, options: CommentSyncConfig): string {
     : comment.body
   const safeBody = closeUnclosedCodeFence(body)
   if (options.attribution.includeAuthor) {
-    return `${safeBody}\n\n— @${comment.author ?? "unknown"}`
+    return `${safeBody}\n\n— ${formatAuthorBadge(comment.author)}`
   }
   return safeBody
 }

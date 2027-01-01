@@ -48,6 +48,18 @@ describe("markdown helpers", () => {
 
     const closed = "```ts\nconst x = 1\n```"
     expect(closeUnclosedCodeFence(closed)).toBe(closed)
+
+    const fourSpace = "```ts\nconst x = 1\n    ```"
+    expect(closeUnclosedCodeFence(fourSpace)).toBe(fourSpace + "\n```")
+
+    const tabIndented = "```ts\nconst x = 1\n\t```"
+    expect(closeUnclosedCodeFence(tabIndented)).toBe(tabIndented + "\n```")
+
+    const quoteOpen = "> ```ts\n> const x = 1"
+    expect(closeUnclosedCodeFence(quoteOpen)).toBe(quoteOpen + "\n> ```")
+
+    const listOpen = "- ```ts\n  const x = 1"
+    expect(closeUnclosedCodeFence(listOpen)).toBe(listOpen + "\n  ```")
   })
 })
 
@@ -70,6 +82,16 @@ describe("syncMetadata", () => {
     expect(parseSyncMeta(appended, { platform: "gitlab" })).toBeNull()
     expect(stripSyncMetaLines(appended)).toBe("```ts\nconst a = 1\n```")
     expect(appendSyncMeta(appended, meta)).toBe(appended)
+
+    expect(stripSyncMetaLines(`line with trailing spaces  \n${marker}`)).toBe(
+      "line with trailing spaces  ",
+    )
+    const quoteMeta = appendSyncMeta("> ```", meta)
+    expect(parseSyncMeta(quoteMeta)).toEqual(meta)
+    expect(appendSyncMeta(quoteMeta, meta)).toBe(quoteMeta)
+    const listMeta = appendSyncMeta("- ```", meta)
+    expect(parseSyncMeta(listMeta)).toEqual(meta)
+    expect(appendSyncMeta(listMeta, meta)).toBe(listMeta)
   })
 })
 
@@ -84,6 +106,9 @@ describe("labels", () => {
       true,
     )
     expect(areLabelsEqual(["bug"], ["feature"])).toBe(false)
+    expect(combineLabels(["Synced", "Bug"])).toEqual(["Bug", "synced"])
+    expect(areLabelsEqual(["Synced", "Bug"], ["synced", "Bug"])).toBe(true)
+    expect(areLabelsEqual(["Bug", "synced"], ["bug", "synced"])).toBe(false)
   })
 })
 
@@ -114,7 +139,7 @@ describe("comments", () => {
       baseConfig,
       true,
     )
-    expect(formatted).toContain("**Comment by @vik on GitHub**")
+    expect(formatted).toContain("**Comment by `@vik` on GitHub**")
     expect(formatted).toContain("> \\/close")
     expect(formatted).toContain("\\@alice \\#12")
     expect(formatted).toContain("*Synced from GitHub on 2026-05-01*")
@@ -133,7 +158,7 @@ describe("comments", () => {
       },
       false,
     )
-    expect(inline).toBe("**@unknown** (GitLab): hello")
+    expect(inline).toBe("**`@unknown`** (GitLab): hello")
 
     const minimal = formatSyncedComment(
       { author: "vik", body: "done" },
@@ -144,7 +169,23 @@ describe("comments", () => {
       },
       false,
     )
-    expect(minimal).toBe("done\n\n— @vik")
+    expect(minimal).toBe("done\n\n— `@vik`")
+  })
+
+  it("preserves inline code, autolinks, and link destinations when escaping mentions and refs", () => {
+    const out = formatSyncedComment(
+      {
+        author: "vik",
+        body: "use `@types/node` and [see #12](#123) and <https://gitlab.com/@user> cc @bob",
+      },
+      "github",
+      baseConfig,
+      false,
+    )
+    expect(out).toContain("`@types/node`")
+    expect(out).toContain("[see \\#12](#123)")
+    expect(out).toContain("<https://gitlab.com/@user>")
+    expect(out).toContain("cc \\@bob")
   })
 })
 
@@ -168,5 +209,18 @@ describe("mapWithConcurrency", () => {
       return n
     }).catch((error: unknown) => error)
     expect(err).toBeInstanceOf(RangeError)
+
+    const seen: Array<number | undefined> = []
+    const withUndef = await mapWithConcurrency<number | undefined, string>(
+      [undefined, 2],
+      1,
+      async (item) => {
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        seen.push(item)
+        return String(item)
+      },
+    )
+    expect(seen).toEqual([undefined, 2])
+    expect(withUndef).toEqual(["undefined", "2"])
   })
 })

@@ -108,7 +108,8 @@ async function createNewPr(
   }
   if (options.dryRun) {
     prResult.created += 1
-    return undefined
+    // Placeholder target number after branch check so dry-run counts pending comment creations
+    return 0
   }
   try {
     const { state: _sourceState, ...prWithoutState } = pr
@@ -119,6 +120,24 @@ async function createNewPr(
       ...(state ? { state } : {}),
     })
     prResult.created += 1
+    if (state === "closed") {
+      try {
+        await target.updatePullRequest(createdNumber, {
+          ...prWithoutState,
+          description: desiredBody,
+          labels: desiredLabels,
+          state: "closed",
+        })
+      } catch (error) {
+        // INTENTIONAL: creation succeeded; record close failure and still return createdNumber
+        recordPrError(
+          prResult,
+          `PR #${createdNumber} (close after create)`,
+          error,
+          options.logger,
+        )
+      }
+    }
     return createdNumber
   } catch (error) {
     // INTENTIONAL: logged via scoped logger and recorded in result.errors

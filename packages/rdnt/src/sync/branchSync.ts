@@ -30,6 +30,7 @@ type PushContext = {
   targetAuthEnv: Record<string, string | undefined>
   secrets: string[]
   botStrategy: "skip" | "sync" | "delete-orphaned"
+  historyStrategy: "merge-timelines" | "skip-diverged" | "force-match"
 }
 
 function isBotBranch(name: string, config: BranchConfig): boolean {
@@ -50,6 +51,38 @@ function recordBranchError(
   const message = error instanceof Error ? error.message : String(error)
   logger?.error(`failed to ${label}: ${message}`)
   result.errors.push(`${label}: ${message}`)
+}
+
+async function isDivergentFromTarget(
+  branchName: string,
+  ctx: PushContext,
+): Promise<boolean> {
+  if (ctx.historyStrategy === "force-match") return false
+  const targetRef = `refs/remotes/rdnt-target/${branchName}`
+  const sourceRef = `refs/remotes/rdnt-source/${branchName}`
+  const env = { ...ctx.baseEnv, ...ctx.targetAuthEnv }
+  await execGit(
+    [
+      "fetch",
+      ctx.options.targetRemoteUrl,
+      `+refs/heads/${branchName}:${targetRef}`,
+    ],
+    { cwd: ctx.options.cwd, env, secrets: ctx.secrets },
+  )
+  try {
+    await execGit(["merge-base", "--is-ancestor", targetRef, sourceRef], {
+      cwd: ctx.options.cwd,
+      env: ctx.baseEnv,
+      secrets: ctx.secrets,
+    })
+    return false
+  } catch (error) {
+    // INTENTIONAL: non-zero merge-base exit means target has commits not in source (divergent)
+    ctx.options.logger?.warning(
+      `branch "${branchName}" diverged on target (strategy=${ctx.historyStrategy}): ${error instanceof Error ? error.message : String(error)}`,
+    )
+    return true
+  }
 }
 
 async function pushOneBranch(
@@ -79,6 +112,10 @@ async function pushOneBranch(
   }
 
   try {
+    if (existing && (await isDivergentFromTarget(branch.name, ctx))) {
+      result.skipped += 1
+      return
+    }
     const refSpec = `refs/remotes/rdnt-source/${branch.name}:refs/heads/${branch.name}`
     const args = existing
       ? // Explicit expected remote SHA prevents clobbering concurrent target updates
@@ -105,9 +142,10 @@ async function pushOneBranch(
 async function deleteOrphanedBotBranches(
   targetBranches: readonly Branch[],
   sourceNames: Set<string>,
-  options: BranchSyncOptions,
+  ctx: PushContext,
   result: SyncStepResult,
 ): Promise<void> {
+  const { options, baseEnv, targetAuthEnv, secrets } = ctx
   for (const targetBranch of targetBranches) {
     if (sourceNames.has(targetBranch.name) || targetBranch.protected) continue
     if (!isBotBranch(targetBranch.name, options.config)) continue
@@ -116,7 +154,16 @@ async function deleteOrphanedBotBranches(
       continue
     }
     try {
-      await options.targetClient.deleteBranch(targetBranch.name)
+      // Fail-closed lease deletion: never fall back to unconditional deleteBranch API
+      await execGit(
+        [
+          "push",
+          `--force-with-lease=refs/heads/${targetBranch.name}:${targetBranch.sha}`,
+          options.targetRemoteUrl,
+          `:refs/heads/${targetBranch.name}`,
+        ],
+        { cwd: options.cwd, env: { ...baseEnv, ...targetAuthEnv }, secrets },
+      )
       result.deleted += 1
     } catch (error) {
       // INTENTIONAL: logged via scoped logger and recorded in result.errors
@@ -152,6 +199,8 @@ export async function syncBranches(
     targetBranches.map((branch) => [branch.name, branch]),
   )
   const botStrategy = options.config.botBranches?.strategy ?? "delete-orphaned"
+  const historyStrategy =
+    options.config.historySync?.strategy ?? "merge-timelines"
   const sourceNamesSource =
     botStrategy === "delete-orphaned" && !options.config.protected
       ? await options.sourceClient.fetchBranches({
@@ -200,6 +249,7 @@ export async function syncBranches(
     targetAuthEnv,
     secrets,
     botStrategy,
+    historyStrategy,
   }
 
   for (const branch of sourceBranches) {
@@ -207,12 +257,7 @@ export async function syncBranches(
   }
 
   if (botStrategy === "delete-orphaned") {
-    await deleteOrphanedBotBranches(
-      targetBranches,
-      sourceNames,
-      options,
-      result,
-    )
+    await deleteOrphanedBotBranches(targetBranches, sourceNames, ctx, result)
   }
 
   return result

@@ -35,6 +35,7 @@ type GlProjectQuery = {
     webUrl: string
     description: string | null
     visibility: string | null
+    repository?: { rootRef: string | null } | null
   } | null
 }
 
@@ -299,6 +300,7 @@ export class GitLabClient implements SyncClient {
       `query($fullPath: ID!) {
         project(fullPath: $fullPath) {
           id fullPath webUrl description visibility
+          repository { rootRef }
         }
       }`,
       { fullPath: this.fullPath },
@@ -312,10 +314,12 @@ export class GitLabClient implements SyncClient {
     const parsedId = parseGidNumber(project.id)
     if (parsedId !== undefined) this.projectId = parsedId
     this.fullPath = project.fullPath
+    const defaultBranch = project.repository?.rootRef ?? undefined
     return {
       ...this.repo,
       description: project.description,
       url: project.webUrl,
+      ...(defaultBranch ? { defaultBranch } : {}),
     }
   }
 

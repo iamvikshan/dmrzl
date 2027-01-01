@@ -48,7 +48,7 @@ export function parseSyncMeta(
 
 /**
  * Removes all gitsync:meta lines outside code blocks for idempotent equality
- * comparisons.
+ * comparisons. Preserves trailing spaces inside content lines.
  */
 export function stripSyncMetaLines(body: string): string {
   if (!body) return ""
@@ -58,7 +58,7 @@ export function stripSyncMetaLines(body: string): string {
     .split("\n")
     .filter((line, idx) => codeLines.has(idx) || !META_LINE_RE.test(line))
     .join("\n")
-    .trimEnd()
+    .replace(/\n+$/, "")
 }
 
 /**
