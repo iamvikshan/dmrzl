@@ -150,7 +150,15 @@ export async function syncBranches(
   const targetByName = new Map<string, Branch>(
     targetBranches.map((branch) => [branch.name, branch]),
   )
-  const sourceNames = new Set(sourceBranches.map((b) => b.name))
+  const botStrategy = options.config.botBranches?.strategy ?? "delete-orphaned"
+  const sourceNamesSource =
+    botStrategy === "delete-orphaned" && !options.config.protected
+      ? await options.sourceClient.fetchBranches({
+          includeProtected: true,
+          pattern: options.config.pattern,
+        })
+      : sourceBranches
+  const sourceNames = new Set(sourceNamesSource.map((b) => b.name))
   const secrets = [options.sourceToken, options.targetToken].filter(
     (token): token is string => Boolean(token),
   )
@@ -185,7 +193,6 @@ export async function syncBranches(
     )
   }
 
-  const botStrategy = options.config.botBranches?.strategy ?? "delete-orphaned"
   const ctx: PushContext = {
     options,
     baseEnv,

@@ -122,8 +122,15 @@ export async function syncComments(
       params.config,
       neutralize,
     )
-    const existing =
-      comment.id !== undefined ? targetBySourceId.get(comment.id) : undefined
+    if (comment.id === undefined) {
+      params.logger?.warning(
+        `skipping comment on #${params.targetItemNumber}: missing source comment id`,
+      )
+      result.skipped += 1
+      continue
+    }
+
+    const existing = targetBySourceId.get(comment.id)
 
     if (existing) {
       await syncExistingComment(existing, formatted, params, result)

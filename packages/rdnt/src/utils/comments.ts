@@ -7,12 +7,23 @@ import type { Comment, CommentSyncConfig } from "#types/rdnt"
 
 import {
   closeUnclosedCodeFence,
+  getCodeLines,
   neutralizeGitLabQuickActions,
 } from "./markdown"
 import { appendSyncMeta, type SyncPlatform } from "./syncMetadata"
 
 function escapeMentionsAndRefs(body: string): string {
-  return body.replaceAll(/@(\w+)/g, "\\@$1").replaceAll(/#(\d+)/g, "\\#$1")
+  if (!body) return body
+  const normalized = body.replaceAll(/\r\n?/g, "\n")
+  const codeLines = getCodeLines(normalized)
+  return normalized
+    .split("\n")
+    .map((line, idx) =>
+      codeLines.has(idx)
+        ? line
+        : line.replaceAll(/@(\w+)/g, "\\@$1").replaceAll(/#(\d+)/g, "\\#$1"),
+    )
+    .join("\n")
 }
 
 function formatDateOnly(iso: string | undefined): string | null {
