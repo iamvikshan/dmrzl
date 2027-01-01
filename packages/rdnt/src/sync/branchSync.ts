@@ -42,6 +42,17 @@ function buildAuthUsername(platform: "github" | "gitlab"): string {
   return platform === "github" ? "x-access-token" : "oauth2"
 }
 
+function isNonFastForwardRejection(message: string): boolean {
+  return /\[rejected\].*(?:non-fast-forward|fetch first)/i.test(message)
+}
+
+function shouldUseForceWithLease(ctx: PushContext): boolean {
+  return (
+    ctx.options.config.historySync?.enabled !== false ||
+    ctx.historyStrategy === "force-match"
+  )
+}
+
 function recordBranchError(
   result: SyncStepResult,
   label: string,
@@ -94,18 +105,60 @@ async function isDivergentFromTarget(
   }
 }
 
+async function executeBranchPush(
+  branchName: string,
+  existing: Branch | undefined,
+  ctx: PushContext,
+  result: SyncStepResult,
+): Promise<void> {
+  const { options, baseEnv, targetAuthEnv, secrets } = ctx
+  const useForceWithLease = Boolean(existing && shouldUseForceWithLease(ctx))
+  const refSpec = `refs/remotes/rdnt-source/${branchName}:refs/heads/${branchName}`
+  const args =
+    useForceWithLease && existing
+      ? // Explicit expected remote SHA prevents clobbering concurrent target updates
+        [
+          "push",
+          `--force-with-lease=refs/heads/${branchName}:${existing.sha}`,
+          options.targetRemoteUrl,
+          refSpec,
+        ]
+      : ["push", options.targetRemoteUrl, refSpec]
+
+  try {
+    await execGit(args, {
+      cwd: options.cwd,
+      env: { ...baseEnv, ...targetAuthEnv },
+      secrets,
+    })
+  } catch (pushError) {
+    // INTENTIONAL: classify fast-forward-only rejection as skipped when historySync is disabled
+    const message =
+      pushError instanceof Error ? pushError.message : String(pushError)
+    if (existing && !useForceWithLease && isNonFastForwardRejection(message)) {
+      options.logger?.warning(
+        `skipping non-fast-forward update for "${branchName}" (historySync disabled): ${message}`,
+      )
+      result.skipped += 1
+      return
+    }
+    throw pushError
+  }
+  if (existing) result.updated += 1
+  else result.created += 1
+}
+
 async function pushOneBranch(
   branch: Branch,
   existing: Branch | undefined,
   ctx: PushContext,
   result: SyncStepResult,
 ): Promise<void> {
-  const { options, baseEnv, targetAuthEnv, secrets, botStrategy } = ctx
-  if (isBotBranch(branch.name, options.config) && botStrategy === "skip") {
-    result.skipped += 1
-    return
-  }
-  if (existing?.sha === branch.sha) {
+  const { options, botStrategy } = ctx
+  if (
+    (isBotBranch(branch.name, options.config) && botStrategy === "skip") ||
+    existing?.sha === branch.sha
+  ) {
     result.skipped += 1
     return
   }
@@ -125,23 +178,7 @@ async function pushOneBranch(
       result.skipped += 1
       return
     }
-    const refSpec = `refs/remotes/rdnt-source/${branch.name}:refs/heads/${branch.name}`
-    const args = existing
-      ? // Explicit expected remote SHA prevents clobbering concurrent target updates
-        [
-          "push",
-          `--force-with-lease=refs/heads/${branch.name}:${existing.sha}`,
-          options.targetRemoteUrl,
-          refSpec,
-        ]
-      : ["push", options.targetRemoteUrl, refSpec]
-    await execGit(args, {
-      cwd: options.cwd,
-      env: { ...baseEnv, ...targetAuthEnv },
-      secrets,
-    })
-    if (existing) result.updated += 1
-    else result.created += 1
+    await executeBranchPush(branch.name, existing, ctx, result)
   } catch (error) {
     // INTENTIONAL: logged via scoped logger and recorded in result.errors
     recordBranchError(result, `branch "${branch.name}"`, error, options.logger)

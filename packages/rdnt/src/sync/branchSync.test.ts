@@ -187,4 +187,89 @@ describe("syncBranches", () => {
     ).stdout.trim()
     expect(targetHead).toBe(v2Sha)
   })
+
+  it("skips non-fast-forward pushes when historySync is disabled instead of overwriting target-only commits", async () => {
+    const env = cleanGitEnv()
+    const sourceBare = makeTempDir("rdnt-src-ff-")
+    const targetBare = makeTempDir("rdnt-tgt-ff-")
+    const workSrc = makeTempDir("rdnt-work-src-")
+    const workTgt = makeTempDir("rdnt-work-tgt-")
+    const syncWork = makeTempDir("rdnt-sync-ff-")
+
+    await execGit(["init", "--bare", "-q"], { cwd: sourceBare, env })
+    await execGit(["init", "--bare", "-q"], { cwd: targetBare, env })
+    await execGit(["init", "-q"], { cwd: syncWork, env })
+
+    // Shared base commit
+    await execGit(["init", "-q", "-b", "main"], { cwd: workSrc, env })
+    await execGit(["config", "user.email", "test@example.com"], {
+      cwd: workSrc,
+      env,
+    })
+    await execGit(["config", "user.name", "Test"], { cwd: workSrc, env })
+    writeFileSync(join(workSrc, "base.txt"), "base\n")
+    await execGit(["add", "base.txt"], { cwd: workSrc, env })
+    await execGit(["commit", "-q", "-m", "base"], { cwd: workSrc, env })
+
+    // Clone to target workspace and create divergent target-only commit
+    await execGit(["clone", "-q", workSrc, workTgt], { cwd: tmpdir(), env })
+    await execGit(["config", "user.email", "test@example.com"], {
+      cwd: workTgt,
+      env,
+    })
+    await execGit(["config", "user.name", "Test"], { cwd: workTgt, env })
+    writeFileSync(join(workTgt, "target.txt"), "target-only\n")
+    await execGit(["add", "target.txt"], { cwd: workTgt, env })
+    await execGit(["commit", "-q", "-m", "target-only"], { cwd: workTgt, env })
+    const targetOnlySha = (
+      await execGit(["rev-parse", "HEAD"], { cwd: workTgt, env })
+    ).stdout.trim()
+    await execGit(["push", targetBare, "HEAD:refs/heads/main"], {
+      cwd: workTgt,
+      env,
+    })
+
+    // Create divergent source-only commit
+    writeFileSync(join(workSrc, "source.txt"), "source-only\n")
+    await execGit(["add", "source.txt"], { cwd: workSrc, env })
+    await execGit(["commit", "-q", "-m", "source-only"], { cwd: workSrc, env })
+    const sourceSha = (
+      await execGit(["rev-parse", "HEAD"], { cwd: workSrc, env })
+    ).stdout.trim()
+    await execGit(["push", sourceBare, "HEAD:refs/heads/main"], {
+      cwd: workSrc,
+      env,
+    })
+
+    const res = await syncBranches({
+      sourceClient: stubClient("github", [
+        { name: "main", sha: sourceSha, protected: false },
+      ]),
+      targetClient: stubClient("gitlab", [
+        { name: "main", sha: targetOnlySha, protected: false },
+      ]),
+      sourceRemoteUrl: sourceBare,
+      targetRemoteUrl: targetBare,
+      config: {
+        enabled: true,
+        protected: true,
+        pattern: "*",
+        historySync: {
+          enabled: false,
+          strategy: "skip-diverged",
+          createMergeCommits: false,
+          mergeMessage: "sync",
+        },
+      },
+      cwd: syncWork,
+      gitEnv: env,
+    })
+    expect(res.updated).toBe(0)
+    expect(res.skipped).toBe(1)
+    expect(res.errors).toEqual([])
+    const preserved = (
+      await execGit(["rev-parse", "refs/heads/main"], { cwd: targetBare, env })
+    ).stdout.trim()
+    expect(preserved).toBe(targetOnlySha)
+  })
 })
