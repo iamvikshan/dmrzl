@@ -47,6 +47,44 @@ describe("runTests", () => {
 
     const docsOnly = resolveAffectedDomains(["README.md"])
     expect(docsOnly).toEqual([])
+
+    const tmp = mkdtempSync(join(tmpdir(), "dmrzl-optdeps-"))
+    try {
+      mkdirSync(join(tmp, "packages", "a"), { recursive: true })
+      mkdirSync(join(tmp, "packages", "b"), { recursive: true })
+      mkdirSync(join(tmp, "packages", "c"), { recursive: true })
+      writeFileSync(
+        join(tmp, "packages", "a", "package.json"),
+        JSON.stringify({ name: "@t/a" }),
+      )
+      writeFileSync(
+        join(tmp, "packages", "b", "package.json"),
+        JSON.stringify({
+          name: "@t/b",
+          optionalDependencies: { "@t/a": "workspace:*" },
+        }),
+      )
+      writeFileSync(
+        join(tmp, "packages", "c", "package.json"),
+        JSON.stringify({
+          name: "@t/c",
+          dependencies: { "@t/b": "workspace:*" },
+        }),
+      )
+      const customDomains = [
+        { name: "a", paths: ["packages/a"] },
+        { name: "b", paths: ["packages/b"] },
+        { name: "c", paths: ["packages/c"] },
+      ]
+      const expanded = resolveAffectedDomains(
+        ["packages/a/index.ts"],
+        customDomains,
+        tmp,
+      )
+      expect(expanded.map((d) => d.name)).toEqual(["a", "b", "c"])
+    } finally {
+      rmSync(tmp, { recursive: true, force: true })
+    }
   })
 
   test("parses domain names, deduplicates repeats, handles --bail and --affected", () => {

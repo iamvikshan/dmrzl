@@ -89,6 +89,7 @@ type PackageManifest = {
   dependencies?: Record<string, string>
   devDependencies?: Record<string, string>
   peerDependencies?: Record<string, string>
+  optionalDependencies?: Record<string, string>
 }
 
 function readPackageManifest(pkgPath: string): PackageManifest | null {
@@ -109,6 +110,7 @@ function workspaceDepNames(manifest: PackageManifest): string[] {
     manifest.dependencies,
     manifest.devDependencies,
     manifest.peerDependencies,
+    manifest.optionalDependencies,
   ]
   const names: string[] = []
   for (const group of groups) {

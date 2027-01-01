@@ -64,7 +64,7 @@ const SCOPED_DISABLE = /^(?:es|ox)lint-disable-(?:next-)?line\b/
 const RULE_TOKEN = /^(?:[a-z0-9_-]+\/)?[a-z0-9_-]+$/i
 
 const ARCHAEOLOGY = [
-  /(?<!\b(?:is|are|was|were|be|being|been)\s)\bused to\b/i,
+  /(?<!\b(?:is|are|was|were)(?:n't)?\s+)\b(?:this|it|we|they|that)\s+used to\b/i,
   /\bno longer\b/i,
   /\bthe (?:old|former)\b/i,
   /\bthe (?:previous|original) [`'"A-Z]/,

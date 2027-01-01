@@ -103,7 +103,7 @@ jobs:
             echo "new_tag=${TAG_OVERRIDE}" >> "$GITHUB_OUTPUT"
             echo "version=$(printf '%s\n' "$TAG_OVERRIDE" | sed "s/^${PACKAGE}-v\?//")" >> "$GITHUB_OUTPUT"
           else
-            echo "Error: Invalid tag format '${TAG_OVERRIDE}' for package '${PACKAGE}'" >&2
+            echo "error: invalid tag format '${TAG_OVERRIDE}' for package '${PACKAGE}'" >&2
             exit 1
           fi
 
@@ -123,7 +123,7 @@ jobs:
           DIRECTIVES="$(printf '%s\n' "$COMMIT_MSG" | grep -oE '\[release:[^]]*\]' || true)"
           DIRECTIVE_COUNT="$(printf '%s\n' "$DIRECTIVES" | grep -c . || true)"
           if [ "$MARKER_COUNT" -ne "$DIRECTIVE_COUNT" ]; then
-            echo "Error: Unclosed or malformed [release: ...] directive in commit message. Close the bracket and use format '[release: ${PKG}-vX.Y.Z]'." >&2
+            echo "error: unclosed or malformed [release: ...] directive in commit message; close the bracket and use format '[release: ${PKG}-vX.Y.Z]'." >&2
             exit 1
           fi
           if [ -z "$DIRECTIVES" ]; then
@@ -138,12 +138,12 @@ jobs:
             fi
             if [[ "$TAG" =~ ^${PKG}-v?[0-9]+\.[0-9]+\.[0-9]+(-(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?$ ]]; then
               if [ -n "$MATCHED" ]; then
-                echo "Error: Multiple [release: ...] directives found for package '${PKG}'. Keep exactly one directive per commit (e.g., '[release: ${PKG}-v1.2.3]')." >&2
+                echo "error: multiple [release: ...] directives found for package '${PKG}'; keep exactly one directive per commit (e.g., '[release: ${PKG}-v1.2.3]')." >&2
                 exit 1
               fi
               MATCHED="$TAG"
             else
-              echo "Error: Invalid release directive '${DIR}' for package '${PKG}'. Use format '[release: ${PKG}-vX.Y.Z]' (optional SemVer prerelease suffix)." >&2
+              echo "error: invalid release directive '${DIR}' for package '${PKG}'; use format '[release: ${PKG}-vX.Y.Z]' (optional SemVer prerelease suffix)." >&2
               exit 1
             fi
           done <<< "$DIRECTIVES"
@@ -201,7 +201,7 @@ jobs:
           TAG="${TAG_OVERRIDE_NEW_TAG:-${TAG_FROM_COMMIT_NEW_TAG:-$AUTO_TAG_NEW_TAG}}"
           VERSION="${TAG_OVERRIDE_VERSION:-${TAG_FROM_COMMIT_VERSION:-$AUTO_TAG_VERSION}}"
           if [ -z "$PKG" ] || [ -z "$TAG" ]; then
-            echo "No release tag resolved. Skipping release."
+            echo "no release tag resolved; skipping release."
             echo "package=" >> "$GITHUB_OUTPUT"
             echo "new_tag=" >> "$GITHUB_OUTPUT"
             echo "version=" >> "$GITHUB_OUTPUT"
