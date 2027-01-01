@@ -30,7 +30,7 @@ jobs:
         uses: actions/checkout@v7.0.1
 
       - name: Sync with GitLab
-        uses: iamvikshan/gitsync@59af7a9653d176be1c1959d2d828e46001829500 # v1.1.4
+        uses: iamvikshan/gitsync@be62417359b924e18949ff619795b9da8f959ef9 # v2.0.2
         with:
           GITLAB_TOKEN: ${{ secrets.GITLAB_TOKEN }}
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
