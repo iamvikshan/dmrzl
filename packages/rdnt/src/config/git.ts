@@ -58,7 +58,8 @@ export function formatGitLabHost(rawHost?: string): string {
     candidate = `https://${base}`
   }
   const parsed = assertSafeEndpointUrl(candidate)
-  return parsed.origin
+  const pathname = parsed.pathname.replace(/\/+$/, "")
+  return `${parsed.origin}${pathname}`
 }
 
 export function buildGitLabRemoteUrl(

@@ -51,6 +51,12 @@ describe("git URL and auth helpers", () => {
     )
     expect(formatGitLabHost("http://[::1]:8080")).toBe("http://[::1]:8080")
     expect(formatGitLabHost("::1:8443")).toBe("https://[::1]:8443")
+    expect(formatGitLabHost("https://example.com/gitlab///")).toBe(
+      "https://example.com/gitlab",
+    )
+    expect(
+      buildGitLabRemoteUrl("https://example.com/gitlab/", "/org/repo.git"),
+    ).toBe("https://example.com/gitlab/org/repo.git")
     expect(buildGitLabRemoteUrl("gitlab.com", "/org/repo.git")).toBe(
       "https://gitlab.com/org/repo.git",
     )
