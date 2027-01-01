@@ -41,7 +41,11 @@ export function createLogger(
 
   return {
     info(message: string) {
-      console.info(`${prefix} ${message}`)
+      if (gha) {
+        console.info(escapeCommandValue(`${prefix} ${message}`))
+      } else {
+        console.info(`${prefix} ${message}`)
+      }
     },
     debug(message: string) {
       if (!debugOn) return

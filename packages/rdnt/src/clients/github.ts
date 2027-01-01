@@ -10,10 +10,12 @@ import type {
   Repository,
   SyncClient,
   Tag,
+  UpdateBranchOptions,
   Visibility,
 } from "#types/rdnt"
 
 import { createLogger, type ScopedLogger } from "../config/logger"
+import { matchBranchPattern } from "../config/schema"
 import { type FetchLike, type GraphQLPage, HttpClient } from "./http"
 
 export type GitHubClientOptions = {
@@ -54,6 +56,13 @@ type GhTagNode = {
 
 type GhTagsQuery = { repository: { refs: GraphQLPage<GhTagNode> } | null }
 
+type GhAssetNode = {
+  name: string
+  downloadUrl: string
+  size: number
+  contentType: string
+}
+
 type GhReleaseNode = {
   databaseId: number | null
   id: string
@@ -65,14 +74,7 @@ type GhReleaseNode = {
   createdAt: string
   publishedAt: string | null
   tagCommit: { oid: string } | null
-  releaseAssets: {
-    nodes: Array<{
-      name: string
-      downloadUrl: string
-      size: number
-      contentType: string
-    }>
-  }
+  releaseAssets: GraphQLPage<GhAssetNode>
 }
 
 type GhReleasesQuery = {
@@ -88,18 +90,22 @@ type GhCommentNode = {
   author: { login: string } | null
 }
 
+type GhLabelNode = { name: string }
+
 type GhIssueNode = {
+  id: string
   number: number
   title: string
   body: string
   state: "OPEN" | "CLOSED"
-  labels: { nodes: Array<{ name: string }> }
-  comments?: { nodes: GhCommentNode[] }
+  labels: GraphQLPage<GhLabelNode>
+  comments?: GraphQLPage<GhCommentNode>
 }
 
 type GhIssuesQuery = { repository: { issues: GraphQLPage<GhIssueNode> } | null }
 
 type GhPrNode = {
+  id: string
   databaseId: number | null
   number: number
   title: string
@@ -107,11 +113,16 @@ type GhPrNode = {
   state: "OPEN" | "CLOSED" | "MERGED"
   headRefName: string
   baseRefName: string
-  labels: { nodes: Array<{ name: string }> }
-  comments?: { nodes: GhCommentNode[] }
+  labels: GraphQLPage<GhLabelNode>
+  comments?: GraphQLPage<GhCommentNode>
 }
 
 type GhPrsQuery = { repository: { pullRequests: GraphQLPage<GhPrNode> } | null }
+
+type GhNodeQuery<T> = { node: T | null }
+
+const COMMENT_FIELDS =
+  "databaseId body createdAt updatedAt url author { login }"
 
 function mapGhComment(node: GhCommentNode): Comment {
   return {
@@ -122,14 +133,6 @@ function mapGhComment(node: GhCommentNode): Comment {
     updatedAt: node.updatedAt,
     sourceUrl: node.url,
   }
-}
-
-function matchGlobPattern(name: string, pattern?: string): boolean {
-  if (!pattern || pattern === "*") return true
-  const escaped = pattern
-    .replaceAll(/[.+?^${}()|[\]\\]/g, "\\$&")
-    .replaceAll("*", ".*")
-  return new RegExp(`^${escaped}$`).test(name)
 }
 
 export class GitHubClient implements SyncClient {
@@ -159,6 +162,83 @@ export class GitHubClient implements SyncClient {
   private repoPath(suffix = ""): string {
     const base = `repos/${encodeURIComponent(this.repo.owner)}/${encodeURIComponent(this.repo.repo)}`
     return suffix ? `${base}/${suffix.replace(/^\/+/, "")}` : base
+  }
+
+  private async paginateNodeField<TNode, TContainer>(
+    nodeId: string,
+    query: string,
+    selectField: (
+      data: GhNodeQuery<TContainer>,
+    ) => GraphQLPage<TNode> | null | undefined,
+    initialPage: GraphQLPage<TNode>,
+  ): Promise<TNode[]> {
+    if (!initialPage.pageInfo.hasNextPage) return initialPage.nodes
+    const rest = await this.http.paginateGraphQL<
+      GhNodeQuery<TContainer>,
+      TNode
+    >(query, { id: nodeId }, selectField, {
+      initialCursor: initialPage.pageInfo.endCursor,
+    })
+    return [...initialPage.nodes, ...rest]
+  }
+
+  private fetchRemainingLabels(
+    nodeId: string,
+    typeName: "Issue" | "PullRequest",
+    initialPage: GraphQLPage<GhLabelNode>,
+  ): Promise<GhLabelNode[]> {
+    return this.paginateNodeField<
+      GhLabelNode,
+      { labels?: GraphQLPage<GhLabelNode> }
+    >(
+      nodeId,
+      `query($id: ID!, $cursor: String) {
+        node(id: $id) {
+          ... on ${typeName} {
+            labels(first: 50, after: $cursor) {
+              pageInfo { hasNextPage endCursor }
+              nodes { name }
+            }
+          }
+        }
+      }`,
+      (data) => data.node?.labels,
+      initialPage,
+    )
+  }
+
+  private fetchRemainingComments(
+    nodeId: string,
+    typeName: "Issue" | "PullRequest",
+    initialPage: GraphQLPage<GhCommentNode>,
+  ): Promise<GhCommentNode[]> {
+    return this.paginateNodeField<
+      GhCommentNode,
+      { comments?: GraphQLPage<GhCommentNode> }
+    >(
+      nodeId,
+      `query($id: ID!, $cursor: String) {
+        node(id: $id) {
+          ... on ${typeName} {
+            comments(first: 100, after: $cursor) {
+              pageInfo { hasNextPage endCursor }
+              nodes { ${COMMENT_FIELDS} }
+            }
+          }
+        }
+      }`,
+      (data) => data.node?.comments,
+      initialPage,
+    )
+  }
+
+  async setIssueLabels(
+    number: number,
+    labels: readonly string[],
+  ): Promise<void> {
+    await this.http.rest("PUT", this.repoPath(`issues/${number}/labels`), {
+      labels,
+    })
   }
 
   async getRepoInfo(): Promise<Repository> {
@@ -228,7 +308,7 @@ export class GitHubClient implements SyncClient {
     for (const node of nodes) {
       const isProtected = node.branchProtectionRule !== null
       if (filter?.includeProtected === false && isProtected) continue
-      if (!matchGlobPattern(node.name, filter?.pattern)) continue
+      if (!matchBranchPattern(node.name, filter?.pattern)) continue
       branches.push({
         name: node.name,
         sha: node.target?.oid ?? "",
@@ -248,11 +328,15 @@ export class GitHubClient implements SyncClient {
     })
   }
 
-  async updateBranch(name: string, sha: string): Promise<void> {
+  async updateBranch(
+    name: string,
+    sha: string,
+    options?: UpdateBranchOptions,
+  ): Promise<void> {
     await this.http.rest(
       "PATCH",
       this.repoPath(`git/refs/heads/${encodeURIComponent(name)}`),
-      { sha, force: false },
+      { sha, force: options?.force ?? false },
     )
   }
 
@@ -335,6 +419,7 @@ export class GitHubClient implements SyncClient {
               createdAt publishedAt
               tagCommit { oid }
               releaseAssets(first: 100) {
+                pageInfo { hasNextPage endCursor }
                 nodes { name downloadUrl size contentType }
               }
             }
@@ -345,23 +430,45 @@ export class GitHubClient implements SyncClient {
       (data) => data.repository?.releases,
     )
 
-    return nodes.map((node) => ({
-      id: String(node.databaseId ?? node.id),
-      tag: node.tagName,
-      name: node.name ?? node.tagName,
-      body: node.description ?? "",
-      draft: node.isDraft,
-      prerelease: node.isPrerelease,
-      createdAt: node.createdAt,
-      publishedAt: node.publishedAt,
-      ...(node.tagCommit?.oid ? { commitSha: node.tagCommit.oid } : {}),
-      assets: node.releaseAssets.nodes.map((asset) => ({
-        name: asset.name,
-        url: asset.downloadUrl,
-        size: asset.size,
-        contentType: asset.contentType,
-      })),
-    }))
+    const releases: Release[] = []
+    for (const node of nodes) {
+      const assets = await this.paginateNodeField<
+        GhAssetNode,
+        { releaseAssets?: GraphQLPage<GhAssetNode> }
+      >(
+        node.id,
+        `query($id: ID!, $cursor: String) {
+          node(id: $id) {
+            ... on Release {
+              releaseAssets(first: 100, after: $cursor) {
+                pageInfo { hasNextPage endCursor }
+                nodes { name downloadUrl size contentType }
+              }
+            }
+          }
+        }`,
+        (data) => data.node?.releaseAssets,
+        node.releaseAssets,
+      )
+      releases.push({
+        id: String(node.databaseId ?? node.id),
+        tag: node.tagName,
+        name: node.name ?? node.tagName,
+        body: node.description ?? "",
+        draft: node.isDraft,
+        prerelease: node.isPrerelease,
+        createdAt: node.createdAt,
+        publishedAt: node.publishedAt,
+        ...(node.tagCommit?.oid ? { commitSha: node.tagCommit.oid } : {}),
+        assets: assets.map((asset) => ({
+          name: asset.name,
+          url: asset.downloadUrl,
+          size: asset.size,
+          contentType: asset.contentType,
+        })),
+      })
+    }
+    return releases
   }
 
   async createRelease(release: Release): Promise<Release> {
@@ -395,7 +502,7 @@ export class GitHubClient implements SyncClient {
   ): Promise<Issue[]> {
     const includeComments = options.includeComments ?? false
     const commentsFragment = includeComments
-      ? "comments(first: 100) { nodes { databaseId body createdAt updatedAt url author { login } } }"
+      ? `comments(first: 100) { pageInfo { hasNextPage endCursor } nodes { ${COMMENT_FIELDS} } }`
       : ""
 
     const nodes = await this.http.paginateGraphQL<GhIssuesQuery, GhIssueNode>(
@@ -404,8 +511,8 @@ export class GitHubClient implements SyncClient {
           issues(first: 100, after: $cursor) {
             pageInfo { hasNextPage endCursor }
             nodes {
-              number title body state
-              labels(first: 50) { nodes { name } }
+              id number title body state
+              labels(first: 50) { pageInfo { hasNextPage endCursor } nodes { name } }
               ${commentsFragment}
             }
           }
@@ -415,16 +522,29 @@ export class GitHubClient implements SyncClient {
       (data) => data.repository?.issues,
     )
 
-    return nodes.map((node) => ({
-      number: node.number,
-      title: node.title,
-      body: node.body,
-      state: node.state === "CLOSED" ? "closed" : "open",
-      labels: node.labels.nodes.map((l) => l.name),
-      ...(includeComments
-        ? { comments: (node.comments?.nodes ?? []).map(mapGhComment) }
-        : {}),
-    }))
+    const issues: Issue[] = []
+    for (const node of nodes) {
+      const labels = await this.fetchRemainingLabels(
+        node.id,
+        "Issue",
+        node.labels,
+      )
+      const comments =
+        includeComments && node.comments
+          ? (
+              await this.fetchRemainingComments(node.id, "Issue", node.comments)
+            ).map(mapGhComment)
+          : undefined
+      issues.push({
+        number: node.number,
+        title: node.title,
+        body: node.body,
+        state: node.state === "CLOSED" ? "closed" : "open",
+        labels: labels.map((l) => l.name),
+        ...(includeComments ? { comments: comments ?? [] } : {}),
+      })
+    }
+    return issues
   }
 
   async createIssue(issue: Issue): Promise<number> {
@@ -471,7 +591,7 @@ export class GitHubClient implements SyncClient {
   ): Promise<PullRequest[]> {
     const includeComments = options.includeComments ?? false
     const commentsFragment = includeComments
-      ? "comments(first: 100) { nodes { databaseId body createdAt updatedAt url author { login } } }"
+      ? `comments(first: 100) { pageInfo { hasNextPage endCursor } nodes { ${COMMENT_FIELDS} } }`
       : ""
 
     const nodes = await this.http.paginateGraphQL<GhPrsQuery, GhPrNode>(
@@ -480,8 +600,8 @@ export class GitHubClient implements SyncClient {
           pullRequests(first: 100, after: $cursor) {
             pageInfo { hasNextPage endCursor }
             nodes {
-              databaseId number title body state headRefName baseRefName
-              labels(first: 50) { nodes { name } }
+              id databaseId number title body state headRefName baseRefName
+              labels(first: 50) { pageInfo { hasNextPage endCursor } nodes { name } }
               ${commentsFragment}
             }
           }
@@ -491,24 +611,41 @@ export class GitHubClient implements SyncClient {
       (data) => data.repository?.pullRequests,
     )
 
-    return nodes.map((node) => ({
-      ...(node.databaseId !== null ? { id: node.databaseId } : {}),
-      number: node.number,
-      title: node.title,
-      description: node.body,
-      sourceBranch: node.headRefName,
-      targetBranch: node.baseRefName,
-      labels: node.labels.nodes.map((l) => l.name),
-      state:
-        node.state === "MERGED"
-          ? "merged"
-          : node.state === "CLOSED"
-            ? "closed"
-            : "open",
-      ...(includeComments
-        ? { comments: (node.comments?.nodes ?? []).map(mapGhComment) }
-        : {}),
-    }))
+    const prs: PullRequest[] = []
+    for (const node of nodes) {
+      const labels = await this.fetchRemainingLabels(
+        node.id,
+        "PullRequest",
+        node.labels,
+      )
+      const comments =
+        includeComments && node.comments
+          ? (
+              await this.fetchRemainingComments(
+                node.id,
+                "PullRequest",
+                node.comments,
+              )
+            ).map(mapGhComment)
+          : undefined
+      prs.push({
+        ...(node.databaseId !== null ? { id: node.databaseId } : {}),
+        number: node.number,
+        title: node.title,
+        description: node.body,
+        sourceBranch: node.headRefName,
+        targetBranch: node.baseRefName,
+        labels: labels.map((l) => l.name),
+        state:
+          node.state === "MERGED"
+            ? "merged"
+            : node.state === "CLOSED"
+              ? "closed"
+              : "open",
+        ...(includeComments ? { comments: comments ?? [] } : {}),
+      })
+    }
+    return prs
   }
 
   async createPullRequest(pr: PullRequest): Promise<number> {
@@ -522,6 +659,16 @@ export class GitHubClient implements SyncClient {
         base: pr.targetBranch,
       },
     )
+    if (pr.labels.length > 0) {
+      try {
+        await this.setIssueLabels(created.number, pr.labels)
+      } catch (error) {
+        throw new Error(
+          `GitHub pull request #${created.number} was created, but setting labels failed: ${error instanceof Error ? error.message : String(error)}`,
+          { cause: error },
+        )
+      }
+    }
     return created.number
   }
 
@@ -533,6 +680,7 @@ export class GitHubClient implements SyncClient {
         ? { state: pr.state }
         : {}),
     })
+    await this.setIssueLabels(number, pr.labels)
   }
 
   async addPullRequestComment(prNumber: number, body: string): Promise<number> {

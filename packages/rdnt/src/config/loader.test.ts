@@ -5,6 +5,11 @@ import { join } from "node:path"
 
 import { loadConfig, parseYamlConfig } from "./loader"
 import type { ScopedLogger } from "./logger"
+import {
+  BOT_BRANCH_DEFAULTS,
+  getDefaultConfig,
+  matchBranchPattern,
+} from "./schema"
 
 function createSilentLogger() {
   const warnings: string[] = []
@@ -22,10 +27,14 @@ function createSilentLogger() {
 
 const tempDirs: string[] = []
 
-function makeTempConfig(yaml: string): string {
+function makeTempDir(): string {
   const dir = mkdtempSync(join(tmpdir(), "rdnt-config-"))
   tempDirs.push(dir)
-  const path = join(dir, "sync-config.yml")
+  return dir
+}
+
+function makeTempConfig(yaml: string): string {
+  const path = join(makeTempDir(), "sync-config.yml")
   writeFileSync(path, yaml, "utf8")
   return path
 }
@@ -54,11 +63,34 @@ describe("parseYamlConfig", () => {
   })
 })
 
+describe("schema defaults and branch pattern matching", () => {
+  it("populates default botBranches.patterns from BOT_BRANCH_DEFAULTS", () => {
+    const defaults = getDefaultConfig()
+    expect(defaults.github.sync?.branches.botBranches?.patterns).toEqual([
+      ...BOT_BRANCH_DEFAULTS,
+    ])
+    expect(defaults.gitlab.sync?.branches.botBranches?.patterns).toEqual([
+      ...BOT_BRANCH_DEFAULTS,
+    ])
+  })
+
+  it("matches both glob patterns and anchored regexes", () => {
+    expect(matchBranchPattern("dependabot/npm_and_yarn", "dependabot/*")).toBe(
+      true,
+    )
+    expect(matchBranchPattern("feat/rdnt", "dependabot/*")).toBe(false)
+    expect(matchBranchPattern("123-fix-bug", "^\\d+-")).toBe(true)
+    expect(matchBranchPattern("PROJ-42-auth", "^[a-zA-Z]+-\\d+")).toBe(true)
+    expect(matchBranchPattern("main", "^\\d+-")).toBe(false)
+  })
+})
+
 describe("loadConfig", () => {
   it("falls back to defaults with skipDrafts=true when config file is absent", () => {
     const { logger, warnings, masked } = createSilentLogger()
+    const missingPath = join(makeTempDir(), "missing.yml")
     const config = loadConfig({
-      configPath: join(tmpdir(), "rdnt-missing-config-file.yml"),
+      configPath: missingPath,
       env: {
         GH_TOKEN: "ghp_test_token",
         GITLAB_TOKEN: "glpat_test_token",
@@ -110,7 +142,11 @@ gitlab:
 
     const config = loadConfig({
       configPath,
-      env: { GH_TOKEN: "ghp_1", GITLAB_TOKEN: "glpat_1" },
+      env: {
+        GH_TOKEN: "ghp_1",
+        GITLAB_TOKEN: "glpat_1",
+        GITHUB_REPOSITORY: "iamvikshan/dmrzl",
+      },
       logger,
     })
 
@@ -155,7 +191,11 @@ gitlab:
 
     const config = loadConfig({
       configPath,
-      env: { GH_TOKEN: "ghp_1", GITLAB_TOKEN: "glpat_1" },
+      env: {
+        GH_TOKEN: "ghp_1",
+        GITLAB_TOKEN: "glpat_1",
+        GITHUB_REPOSITORY: "iamvikshan/dmrzl",
+      },
       logger,
     })
 
@@ -166,11 +206,52 @@ gitlab:
     expect(warnings.length).toBeGreaterThanOrEqual(3)
   })
 
+  it("rejects whitespace-only YAML tokens and validates enabled platform repo identity", () => {
+    const { logger } = createSilentLogger()
+    const whitespaceTokenPath = makeTempConfig(`
+github:
+  enabled: true
+  token: "   "
+  owner: "iamvikshan"
+  repo: "dmrzl"
+gitlab:
+  enabled: false
+`)
+    expect(() =>
+      loadConfig({ configPath: whitespaceTokenPath, env: {}, logger }),
+    ).toThrow("missing GitHub token")
+
+    const missingIdentityPath = makeTempConfig(`
+github:
+  enabled: true
+  sync:
+    branches:
+      enabled: false
+    tags:
+      enabled: false
+    releases:
+      enabled: false
+    pullRequests:
+      enabled: false
+    issues:
+      enabled: false
+gitlab:
+  enabled: false
+`)
+    expect(() =>
+      loadConfig({
+        configPath: missingIdentityPath,
+        env: { GH_TOKEN: "ghp_only" },
+        logger,
+      }),
+    ).toThrow("missing GitHub repository identity")
+  })
+
   it("throws when required tokens are missing", () => {
     const { logger } = createSilentLogger()
     expect(() =>
       loadConfig({
-        configPath: join(tmpdir(), "rdnt-missing-tokens.yml"),
+        configPath: join(makeTempDir(), "missing-tokens.yml"),
         env: {},
         logger,
       }),

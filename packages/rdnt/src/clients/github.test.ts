@@ -13,25 +13,128 @@ function createClient(fetchFn: FetchLike): GitHubClient {
 
 describe("GitHubClient", () => {
   it("paginates GraphQL branches and applies protection + glob filters", async () => {
-    let page = 0
-    const client = createClient(() => {
-      page += 1
-      if (page === 1) {
+    const makeResponses = () => {
+      let page = 0
+      return () => {
+        page += 1
+        if (page === 1) {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                data: {
+                  repository: {
+                    refs: {
+                      pageInfo: { hasNextPage: true, endCursor: "c1" },
+                      nodes: [
+                        {
+                          name: "feat/protected",
+                          branchProtectionRule: { id: "bp1" },
+                          target: {
+                            oid: "aaa",
+                            committedDate: "2026-01-01T00:00:00Z",
+                          },
+                        },
+                      ],
+                    },
+                  },
+                },
+              }),
+            ),
+          )
+        }
         return Promise.resolve(
           new Response(
             JSON.stringify({
               data: {
                 repository: {
                   refs: {
-                    pageInfo: { hasNextPage: true, endCursor: "c1" },
+                    pageInfo: { hasNextPage: false, endCursor: null },
                     nodes: [
                       {
-                        name: "main",
-                        branchProtectionRule: { id: "bp1" },
+                        name: "feat/rdnt",
+                        branchProtectionRule: null,
                         target: {
-                          oid: "aaa",
-                          committedDate: "2026-01-01T00:00:00Z",
+                          oid: "bbb",
+                          committedDate: "2026-01-02T00:00:00Z",
                         },
+                      },
+                      {
+                        name: "chore/old",
+                        branchProtectionRule: null,
+                        target: { oid: "ccc" },
+                      },
+                    ],
+                  },
+                },
+              },
+            }),
+          ),
+        )
+      }
+    }
+
+    const unprotected = await createClient(makeResponses()).fetchBranches({
+      includeProtected: false,
+      pattern: "feat/*",
+    })
+    expect(unprotected.map((b) => b.name)).toEqual(["feat/rdnt"])
+
+    const withProtected = await createClient(makeResponses()).fetchBranches({
+      includeProtected: true,
+      pattern: "feat/*",
+    })
+    expect(withProtected.map((b) => b.name)).toEqual([
+      "feat/protected",
+      "feat/rdnt",
+    ])
+  })
+
+  it("fetches issues with open/closed states and paginates nested labels and comments", async () => {
+    const first50Labels = Array.from({ length: 50 }, (_, i) => ({
+      name: `lbl-${i}`,
+    }))
+    const client = createClient((_input, init) => {
+      const body = JSON.parse(
+        typeof init?.body === "string" ? init.body : "{}",
+      ) as { query: string; variables: { cursor?: string | null; id?: string } }
+      if (
+        body.query.includes("node(id: $id)") &&
+        body.query.includes("labels")
+      ) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              data: {
+                node: {
+                  labels: {
+                    pageInfo: { hasNextPage: false, endCursor: null },
+                    nodes: [{ name: "lbl-50" }],
+                  },
+                },
+              },
+            }),
+          ),
+        )
+      }
+      if (
+        body.query.includes("node(id: $id)") &&
+        body.query.includes("comments")
+      ) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              data: {
+                node: {
+                  comments: {
+                    pageInfo: { hasNextPage: false, endCursor: null },
+                    nodes: [
+                      {
+                        databaseId: 101,
+                        body: "page-2 comment",
+                        createdAt: "2026-01-02T00:00:00Z",
+                        updatedAt: "2026-01-02T00:00:00Z",
+                        url: "https://github.com/iamvikshan/dmrzl/issues/7#issuecomment-101",
+                        author: { login: "iamvikshan" },
                       },
                     ],
                   },
@@ -46,64 +149,21 @@ describe("GitHubClient", () => {
           JSON.stringify({
             data: {
               repository: {
-                refs: {
-                  pageInfo: { hasNextPage: false, endCursor: null },
-                  nodes: [
-                    {
-                      name: "feat/rdnt",
-                      branchProtectionRule: null,
-                      target: {
-                        oid: "bbb",
-                        committedDate: "2026-01-02T00:00:00Z",
-                      },
-                    },
-                    {
-                      name: "chore/old",
-                      branchProtectionRule: null,
-                      target: { oid: "ccc" },
-                    },
-                  ],
-                },
-              },
-            },
-          }),
-        ),
-      )
-    })
-
-    const branches = await client.fetchBranches({
-      includeProtected: false,
-      pattern: "feat/*",
-    })
-
-    expect(page).toBe(2)
-    expect(branches).toEqual([
-      {
-        name: "feat/rdnt",
-        sha: "bbb",
-        protected: false,
-        lastCommitDate: "2026-01-02T00:00:00Z",
-      },
-    ])
-  })
-
-  it("fetches issues with comments via GraphQL and maps states", async () => {
-    const client = createClient(() =>
-      Promise.resolve(
-        new Response(
-          JSON.stringify({
-            data: {
-              repository: {
                 issues: {
                   pageInfo: { hasNextPage: false, endCursor: null },
                   nodes: [
                     {
+                      id: "I_node7",
                       number: 7,
                       title: "Port gitsync",
                       body: "GraphQL first",
                       state: "OPEN",
-                      labels: { nodes: [{ name: "rdnt" }] },
+                      labels: {
+                        pageInfo: { hasNextPage: true, endCursor: "lc1" },
+                        nodes: first50Labels,
+                      },
                       comments: {
+                        pageInfo: { hasNextPage: true, endCursor: "cc1" },
                         nodes: [
                           {
                             databaseId: 42,
@@ -116,20 +176,115 @@ describe("GitHubClient", () => {
                         ],
                       },
                     },
+                    {
+                      id: "I_node8",
+                      number: 8,
+                      title: "Closed bug",
+                      body: "done",
+                      state: "CLOSED",
+                      labels: {
+                        pageInfo: { hasNextPage: false, endCursor: null },
+                        nodes: [],
+                      },
+                      comments: {
+                        pageInfo: { hasNextPage: false, endCursor: null },
+                        nodes: [],
+                      },
+                    },
                   ],
                 },
               },
             },
           }),
         ),
-      ),
-    )
+      )
+    })
 
     const issues = await client.fetchIssues({ includeComments: true })
-    expect(issues).toHaveLength(1)
-    expect(issues[0]?.number).toBe(7)
+    expect(issues).toHaveLength(2)
     expect(issues[0]?.state).toBe("open")
-    expect(issues[0]?.comments?.[0]?.author).toBe("iamvikshan")
+    expect(issues[0]?.labels).toHaveLength(51)
+    expect(issues[0]?.labels[50]).toBe("lbl-50")
+    expect(issues[0]?.comments?.map((c) => c.id)).toEqual([42, 101])
+    expect(issues[1]?.state).toBe("closed")
+  })
+
+  it("paginates nested releaseAssets by node id including draft releases", async () => {
+    const client = createClient((_input, init) => {
+      const body = JSON.parse(
+        typeof init?.body === "string" ? init.body : "{}",
+      ) as { query: string }
+      if (body.query.includes("node(id: $id)")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              data: {
+                node: {
+                  releaseAssets: {
+                    pageInfo: { hasNextPage: false, endCursor: null },
+                    nodes: [
+                      {
+                        name: "asset-101.bin",
+                        downloadUrl: "https://example.com/101",
+                        size: 20,
+                        contentType: "application/octet-stream",
+                      },
+                    ],
+                  },
+                },
+              },
+            }),
+          ),
+        )
+      }
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            data: {
+              repository: {
+                releases: {
+                  pageInfo: { hasNextPage: false, endCursor: null },
+                  nodes: [
+                    {
+                      id: "RE_draft1",
+                      databaseId: null,
+                      tagName: "v2.0.0",
+                      name: "Draft Release",
+                      description: "",
+                      isDraft: true,
+                      isPrerelease: false,
+                      createdAt: "2026-01-01T00:00:00Z",
+                      publishedAt: null,
+                      tagCommit: null,
+                      releaseAssets: {
+                        pageInfo: { hasNextPage: true, endCursor: "ac1" },
+                        nodes: [
+                          {
+                            name: "asset-1.bin",
+                            downloadUrl: "https://example.com/1",
+                            size: 10,
+                            contentType: "application/octet-stream",
+                          },
+                        ],
+                      },
+                    },
+                  ],
+                },
+              },
+            },
+          }),
+        ),
+      )
+    })
+
+    const releases = await client.fetchReleases()
+    expect(releases).toHaveLength(1)
+    expect(releases[0]?.id).toBe("RE_draft1")
+    expect(releases[0]?.draft).toBe(true)
+    expect(releases[0]?.assets.map((a) => a.name)).toEqual([
+      "asset-1.bin",
+      "asset-101.bin",
+    ])
   })
 
   it("defaults visibility to private on API errors", async () => {
@@ -139,29 +294,80 @@ describe("GitHubClient", () => {
     expect(await client.getVisibility()).toBe("private")
   })
 
-  it("performs REST writes for issues and pull requests", async () => {
-    const requests: Array<{ method: string; url: string }> = []
+  it("defaults updateBranch force to false and honors explicit force=true", async () => {
+    const bodies: unknown[] = []
+    const client = createClient((_input, init) => {
+      bodies.push(JSON.parse(typeof init?.body === "string" ? init.body : "{}"))
+      return Promise.resolve(new Response(JSON.stringify({}), { status: 200 }))
+    })
+
+    await client.updateBranch("feat/a", "sha1")
+    await client.updateBranch("feat/a", "sha2", { force: true })
+
+    expect(bodies).toEqual([
+      { sha: "sha1", force: false },
+      { sha: "sha2", force: true },
+    ])
+  })
+
+  it("syncs PR labels via issues endpoint and reports partial failure on createPullRequest", async () => {
+    const calls: Array<{ method: string; url: string; body: unknown }> = []
+    let failLabels = false
     const client = createClient((input, init) => {
-      requests.push({ method: init?.method ?? "GET", url: String(input) })
+      const url = String(input)
+      const method = init?.method ?? "GET"
+      calls.push({
+        method,
+        url,
+        body: JSON.parse(typeof init?.body === "string" ? init.body : "{}"),
+      })
+      if (failLabels && url.endsWith("/labels")) {
+        return Promise.resolve(new Response("Forbidden", { status: 403 }))
+      }
       return Promise.resolve(
         new Response(JSON.stringify({ number: 12, id: 99 }), { status: 201 }),
       )
     })
 
-    const issueNum = await client.createIssue({
+    const prNum = await client.createPullRequest({
       number: 0,
-      title: "Test",
-      body: "Body",
+      title: "PR",
+      description: "desc",
+      sourceBranch: "feat/a",
+      targetBranch: "main",
+      labels: ["rdnt"],
       state: "open",
-      labels: ["bug"],
     })
-    const commentId = await client.addPullRequestComment(12, "hi")
+    expect(prNum).toBe(12)
+    expect(calls[1]?.method).toBe("PUT")
+    expect(calls[1]?.url).toEndWith("/issues/12/labels")
+    expect(calls[1]?.body).toEqual({ labels: ["rdnt"] })
 
-    expect(issueNum).toBe(12)
-    expect(commentId).toBe(99)
-    expect(requests[0]?.url).toEndWith("/repos/iamvikshan/dmrzl/issues")
-    expect(requests[1]?.url).toEndWith(
-      "/repos/iamvikshan/dmrzl/issues/12/comments",
-    )
+    await client.updatePullRequest(12, {
+      number: 12,
+      title: "PR",
+      description: "desc",
+      sourceBranch: "feat/a",
+      targetBranch: "main",
+      labels: [],
+      state: "open",
+    })
+    expect(calls[3]?.method).toBe("PUT")
+    expect(calls[3]?.body).toEqual({ labels: [] })
+
+    failLabels = true
+    const err = await client
+      .createPullRequest({
+        number: 0,
+        title: "PR2",
+        description: "desc",
+        sourceBranch: "feat/b",
+        targetBranch: "main",
+        labels: ["rdnt"],
+        state: "open",
+      })
+      .catch((error: unknown) => error)
+    expect(err).toBeInstanceOf(Error)
+    expect((err as Error).message).toContain("pull request #12 was created")
   })
 })

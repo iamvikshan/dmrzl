@@ -4,7 +4,8 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import {
-  buildGitAuthArgs,
+  assertSafeEndpointUrl,
+  buildGitAuthEnv,
   buildGitHubRemoteUrl,
   buildGitLabRemoteUrl,
   execGit,
@@ -37,7 +38,7 @@ afterEach(() => {
 })
 
 describe("git URL and auth helpers", () => {
-  it("normalizes GitLab hosts and builds remote URLs", () => {
+  it("normalizes GitLab hosts, allows loopback http, and builds remote URLs", () => {
     expect(formatGitLabHost(undefined)).toBe("https://gitlab.com")
     expect(formatGitLabHost("gitlab.example.com/")).toBe(
       "https://gitlab.example.com",
@@ -45,6 +46,11 @@ describe("git URL and auth helpers", () => {
     expect(formatGitLabHost("http://localhost:8080///")).toBe(
       "http://localhost:8080",
     )
+    expect(formatGitLabHost("http://127.0.0.2:8080")).toBe(
+      "http://127.0.0.2:8080",
+    )
+    expect(formatGitLabHost("http://[::1]:8080")).toBe("http://[::1]:8080")
+    expect(formatGitLabHost("::1:8443")).toBe("https://[::1]:8443")
     expect(buildGitLabRemoteUrl("gitlab.com", "/org/repo.git")).toBe(
       "https://gitlab.com/org/repo.git",
     )
@@ -53,7 +59,22 @@ describe("git URL and auth helpers", () => {
     )
   })
 
-  it("builds scoped extraHeader auth args and masks all token forms", () => {
+  it("rejects non-loopback http, non-http(s) schemes, and embedded userinfo", () => {
+    expect(() => assertSafeEndpointUrl("http://gitlab.example.com")).toThrow(
+      "cleartext http://",
+    )
+    expect(() => assertSafeEndpointUrl("file:///etc/passwd")).toThrow(
+      "unsupported endpoint scheme",
+    )
+    expect(() =>
+      assertSafeEndpointUrl("https://user:pass@gitlab.example.com"),
+    ).toThrow("embedded username or password")
+    expect(() => formatGitLabHost("http://gitlab.example.com")).toThrow(
+      "cleartext http://",
+    )
+  })
+
+  it("builds GIT_CONFIG_* auth env appending onto existing GIT_CONFIG_COUNT", () => {
     const masked: string[] = []
     const logger: ScopedLogger = {
       info: () => {},
@@ -65,31 +86,38 @@ describe("git URL and auth helpers", () => {
     }
 
     const token = "tok/with+special=chars"
-    const args = buildGitAuthArgs(
+    const env = buildGitAuthEnv(
       "https://gitlab.com/org/repo.git",
       "oauth2",
       token,
       logger,
+      { GIT_CONFIG_COUNT: "2" },
     )
 
-    expect(args[0]).toBe("-c")
-    expect(args[1]).toStartWith("http.https://gitlab.com/.extraHeader=")
+    expect(env.GIT_CONFIG_COUNT).toBe("3")
+    expect(env.GIT_CONFIG_KEY_2).toBe("http.https://gitlab.com/.extraHeader")
+    expect(env.GIT_CONFIG_VALUE_2).toStartWith("Authorization: Basic ")
     expect(masked).toContain(token)
     expect(masked).toContain(encodeURIComponent(token))
     expect(masked.length).toBe(4)
   })
 
-  it("redacts raw, URL-encoded, and basic-auth encoded secrets", () => {
+  it("redacts raw, URL-encoded, header, and username-agnostic basic-auth secrets without false positives", () => {
     const token = "glpat_sec/ret+1"
     const encoded = encodeURIComponent(token)
-    const glBasic = Buffer.from(`oauth2:${token}`, "utf8").toString("base64")
-    const ghBasic = Buffer.from(`x-access-token:${token}`, "utf8").toString(
+    const ciBasic = Buffer.from(`gitlab-ci-token:${token}`, "utf8").toString(
       "base64",
     )
-    const raw = `raw=${token} enc=${encoded} gl=${glBasic} gh=${ghBasic}`
+    const gitBasic = Buffer.from(`git:${token}`, "utf8").toString("base64")
+    const innocentBase64 = Buffer.from("user:othervalue123", "utf8").toString(
+      "base64",
+    )
+    const raw = `raw=${token} enc=${encoded} ci=${ciBasic} git=${gitBasic} hdr=Authorization: Basic ZHVtbXk6dmFsdWU= keep=${innocentBase64}`
     const safe = redactSecrets(raw, [token, undefined])
 
-    expect(safe).toBe("raw=*** enc=*** gl=*** gh=***")
+    expect(safe).toBe(
+      `raw=*** enc=*** ci=*** git=*** hdr=Authorization: Basic *** keep=${innocentBase64}`,
+    )
   })
 })
 

@@ -1,6 +1,7 @@
 {
   "name": "@dmrzl/rdnt",
   "version": "0.0.1",
+  "private": true,
   "description": "Git sync — cross-platform GitHub and GitLab mirror",
   "license": "LicenseRef-MITNC-1.1",
   "main": "src/index.ts",

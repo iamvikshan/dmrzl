@@ -50,7 +50,10 @@ function parseRepoSlug(
   if (!slug) return null
   const idx = slug.lastIndexOf("/")
   if (idx <= 0 || idx === slug.length - 1) return null
-  return { owner: slug.slice(0, idx), repo: slug.slice(idx + 1) }
+  const owner = slug.slice(0, idx).trim()
+  const repo = slug.slice(idx + 1).trim()
+  if (!owner || !repo) return null
+  return { owner, repo }
 }
 
 function applyDependencyRules(
@@ -84,19 +87,6 @@ function applyDependencyRules(
   }
 }
 
-function hasAnyEnabledSync(sync: SyncConfig | undefined): boolean {
-  if (!sync) return false
-  return (
-    sync.branches.enabled ||
-    sync.tags.enabled ||
-    sync.releases.enabled ||
-    sync.pullRequests.enabled ||
-    sync.pullRequests.comments.enabled ||
-    sync.issues.enabled ||
-    sync.issues.comments.enabled
-  )
-}
-
 function resolveTokensAndRepos(
   config: RdntConfig,
   env: Record<string, string | undefined>,
@@ -124,22 +114,19 @@ function resolveTokensAndRepos(
   if (ghToken) log.maskSecret(ghToken)
   if (glToken) log.maskSecret(glToken)
 
-  const owner = firstNonEmpty(config.github.owner, ghRepoFromEnv?.owner)
-  const repo = firstNonEmpty(config.github.repo, ghRepoFromEnv?.repo)
+  const ghOwner = firstNonEmpty(config.github.owner, ghRepoFromEnv?.owner)
+  const ghRepo = firstNonEmpty(config.github.repo, ghRepoFromEnv?.repo)
+  const glOwner = firstNonEmpty(config.gitlab.owner, ghOwner)
+  const glRepo = firstNonEmpty(config.gitlab.repo, ghRepo)
 
   const resolved: RdntConfig = {
-    github: {
-      ...config.github,
-      ...(ghToken ? { token: ghToken } : {}),
-      ...(owner ? { owner } : {}),
-      ...(repo ? { repo } : {}),
-    },
+    github: { ...config.github, token: ghToken, owner: ghOwner, repo: ghRepo },
     gitlab: {
       ...config.gitlab,
-      ...(glToken ? { token: glToken } : {}),
-      ...(glHost ? { host: glHost } : {}),
-      owner: firstNonEmpty(config.gitlab.owner, owner),
-      repo: firstNonEmpty(config.gitlab.repo, repo),
+      token: glToken,
+      host: glHost,
+      owner: glOwner,
+      repo: glRepo,
     },
   }
 
@@ -149,20 +136,29 @@ function resolveTokensAndRepos(
 
 function validateCredentials(config: RdntConfig): void {
   const errors: string[] = []
-  if (config.github.enabled && config.gitlab.enabled && !config.github.token) {
-    errors.push(
-      "missing GitHub token: set GH_TOKEN (or GITHUB_TOKEN) in the environment",
-    )
+  if (config.github.enabled) {
+    if (!config.github.token) {
+      errors.push(
+        "missing GitHub token: set GH_TOKEN (or GITHUB_TOKEN) in the environment",
+      )
+    }
+    if (!config.github.owner || !config.github.repo) {
+      errors.push(
+        "missing GitHub repository identity: set github.owner/github.repo or GITHUB_REPOSITORY",
+      )
+    }
   }
-  const needsGitLabToken =
-    config.gitlab.enabled &&
-    config.github.enabled &&
-    (hasAnyEnabledSync(config.github.sync) ||
-      hasAnyEnabledSync(config.gitlab.sync))
-  if (needsGitLabToken && !config.gitlab.token) {
-    errors.push(
-      "missing GitLab token: set GITLAB_TOKEN (or GL_TOKEN) in the environment",
-    )
+  if (config.gitlab.enabled) {
+    if (!config.gitlab.token) {
+      errors.push(
+        "missing GitLab token: set GITLAB_TOKEN (or GL_TOKEN) in the environment",
+      )
+    }
+    if (!config.gitlab.owner || !config.gitlab.repo) {
+      errors.push(
+        "missing GitLab repository identity: set gitlab.owner/gitlab.repo or GITHUB_REPOSITORY",
+      )
+    }
   }
   if (errors.length > 0) {
     throw new Error(`config validation failed: ${errors.join("; ")}`)

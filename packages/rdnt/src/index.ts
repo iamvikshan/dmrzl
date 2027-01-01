@@ -2,7 +2,8 @@ export { GitHubClient, type GitHubClientOptions } from "./clients/github"
 export { GitLabClient, type GitLabClientOptions } from "./clients/gitlab"
 export { ApiError, HttpClient, type FetchLike } from "./clients/http"
 export {
-  buildGitAuthArgs,
+  assertSafeEndpointUrl,
+  buildGitAuthEnv,
   buildGitHubRemoteUrl,
   buildGitLabRemoteUrl,
   execGit,
@@ -19,5 +20,6 @@ export {
   BOT_BRANCH_DEFAULTS,
   ConfigSchema,
   getDefaultConfig,
+  matchBranchPattern,
   PROTECTED_BRANCHES,
 } from "./config/schema"

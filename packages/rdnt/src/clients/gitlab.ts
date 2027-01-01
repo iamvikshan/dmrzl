@@ -15,6 +15,7 @@ import type {
 
 import { formatGitLabHost } from "../config/git"
 import { createLogger, type ScopedLogger } from "../config/logger"
+import { matchBranchPattern } from "../config/schema"
 import { ApiError, type FetchLike, type GraphQLPage, HttpClient } from "./http"
 
 export type GitLabClientOptions = {
@@ -48,14 +49,16 @@ type GlNoteNode = {
   author: { username: string } | null
 }
 
+type GlLabelNode = { title: string }
+
 type GlIssueNode = {
   iid: string
   title: string
   description: string | null
   state: string
   confidential: boolean
-  labels: { nodes: Array<{ title: string }> }
-  notes?: { nodes: GlNoteNode[] }
+  labels: GraphQLPage<GlLabelNode>
+  notes?: GraphQLPage<GlNoteNode>
 }
 
 type GlIssuesQuery = { project: { issues: GraphQLPage<GlIssueNode> } | null }
@@ -67,11 +70,13 @@ type GlMrNode = {
   state: string
   sourceBranch: string
   targetBranch: string
-  labels: { nodes: Array<{ title: string }> }
-  notes?: { nodes: GlNoteNode[] }
+  labels: GraphQLPage<GlLabelNode>
+  notes?: GraphQLPage<GlNoteNode>
 }
 
 type GlMrsQuery = { project: { mergeRequests: GraphQLPage<GlMrNode> } | null }
+
+type GlLinkNode = { name: string; url: string }
 
 type GlReleaseNode = {
   tagName: string
@@ -80,7 +85,7 @@ type GlReleaseNode = {
   createdAt: string
   releasedAt: string | null
   commit: { sha: string } | null
-  assets: { links: { nodes: Array<{ name: string; url: string }> } }
+  assets: { links: GraphQLPage<GlLinkNode> }
 }
 
 type GlReleasesQuery = {
@@ -99,6 +104,9 @@ type GlTagRest = {
 }
 
 type GlNamespaceRest = { id: number; path: string; full_path: string }
+
+const NOTE_FIELDS =
+  "id body system internal createdAt updatedAt url author { username }"
 
 function parseGidNumber(gid: string): number | undefined {
   const match = /(\d+)$/.exec(gid)
@@ -123,12 +131,10 @@ function mapGlNotes(nodes: readonly GlNoteNode[]): Comment[] {
   return comments
 }
 
-function matchGlobPattern(name: string, pattern?: string): boolean {
-  if (!pattern || pattern === "*") return true
-  const escaped = pattern
-    .replaceAll(/[.+?^${}()|[\]\\]/g, "\\$&")
-    .replaceAll("*", ".*")
-  return new RegExp(`^${escaped}$`).test(name)
+function mapGlVisibility(raw: string | null | undefined): Visibility {
+  if (raw === "public") return "public"
+  if (raw === "internal") return "internal"
+  return "private"
 }
 
 export class GitLabClient implements SyncClient {
@@ -163,6 +169,82 @@ export class GitLabClient implements SyncClient {
     return this.projectId !== null
       ? String(this.projectId)
       : encodeURIComponent(this.fullPath)
+  }
+
+  private async paginateNested<TPage, TNode>(
+    query: string,
+    variables: Record<string, unknown>,
+    selectPage: (data: TPage) => GraphQLPage<TNode> | null | undefined,
+    initialPage: GraphQLPage<TNode>,
+  ): Promise<TNode[]> {
+    if (!initialPage.pageInfo.hasNextPage) return initialPage.nodes
+    const rest = await this.http.paginateGraphQL<TPage, TNode>(
+      query,
+      variables,
+      selectPage,
+      { initialCursor: initialPage.pageInfo.endCursor },
+    )
+    return [...initialPage.nodes, ...rest]
+  }
+
+  private fetchRemainingLabels(
+    entityField: "issue" | "mergeRequest",
+    iid: string,
+    initialPage: GraphQLPage<GlLabelNode>,
+  ): Promise<GlLabelNode[]> {
+    return this.paginateNested<
+      {
+        project: Record<
+          string,
+          { labels?: GraphQLPage<GlLabelNode> } | null
+        > | null
+      },
+      GlLabelNode
+    >(
+      `query($fullPath: ID!, $iid: String!, $cursor: String) {
+        project(fullPath: $fullPath) {
+          ${entityField}(iid: $iid) {
+            labels(first: 50, after: $cursor) {
+              pageInfo { hasNextPage endCursor }
+              nodes { title }
+            }
+          }
+        }
+      }`,
+      { fullPath: this.fullPath, iid },
+      (data) => data.project?.[entityField]?.labels,
+      initialPage,
+    )
+  }
+
+  private fetchRemainingNotes(
+    entityField: "issue" | "mergeRequest",
+    iid: string,
+    initialPage: GraphQLPage<GlNoteNode>,
+  ): Promise<GlNoteNode[]> {
+    return this.paginateNested<
+      {
+        project: Record<
+          string,
+          { notes?: GraphQLPage<GlNoteNode> } | null
+        > | null
+      },
+      GlNoteNode
+    >(
+      `query($fullPath: ID!, $iid: String!, $cursor: String) {
+        project(fullPath: $fullPath) {
+          ${entityField}(iid: $iid) {
+            notes(first: 100, after: $cursor) {
+              pageInfo { hasNextPage endCursor }
+              nodes { ${NOTE_FIELDS} }
+            }
+          }
+        }
+      }`,
+      { fullPath: this.fullPath, iid },
+      (data) => data.project?.[entityField]?.notes,
+      initialPage,
+    )
   }
 
   private async resolveNamespaceId(owner: string): Promise<number> {
@@ -245,7 +327,7 @@ export class GitLabClient implements SyncClient {
         }`,
         { fullPath: this.fullPath },
       )
-      return data.project?.visibility === "public" ? "public" : "private"
+      return mapGlVisibility(data.project?.visibility)
     } catch (error) {
       // INTENTIONAL: fail-closed to private visibility when GitLab API lookup fails
       this.log.warning(
@@ -268,7 +350,7 @@ export class GitLabClient implements SyncClient {
     const branches: Branch[] = []
     for (const item of raw) {
       if (filter?.includeProtected === false && item.protected) continue
-      if (!matchGlobPattern(item.name, filter?.pattern)) continue
+      if (!matchBranchPattern(item.name, filter?.pattern)) continue
       branches.push({
         name: item.name,
         sha: item.commit.id,
@@ -289,42 +371,12 @@ export class GitLabClient implements SyncClient {
     )
   }
 
-  async updateBranch(name: string, sha: string): Promise<void> {
-    const targetExists = await this.commitExists(sha)
-    if (!targetExists) {
-      throw new Error(
-        `cannot update GitLab branch "${name}": target commit ${sha} does not exist in ${this.fullPath}`,
-      )
-    }
-    const existing = await this.http.rest<GlBranchRest>(
-      "GET",
-      `projects/${this.projectRef()}/repository/branches/${encodeURIComponent(name)}`,
+  updateBranch(_name: string, _sha: string): Promise<void> {
+    return Promise.reject(
+      new Error(
+        "GitLabClient.updateBranch is disabled over REST to prevent delete-before-create ref loss; use git push --force-with-lease instead.",
+      ),
     )
-    if (existing.protected) {
-      throw new Error(
-        `cannot update protected GitLab branch "${name}" via REST; use git push instead.`,
-      )
-    }
-    const previousSha = existing.commit.id
-    if (previousSha === sha) return
-
-    await this.deleteBranch(name)
-    try {
-      await this.createBranch(name, sha)
-    } catch (error) {
-      this.log.warning(
-        `failed to recreate GitLab branch "${name}" at ${sha}; restoring ${previousSha}`,
-      )
-      try {
-        await this.createBranch(name, previousSha)
-      } catch (rollbackError) {
-        throw new Error(
-          `failed to update GitLab branch "${name}" to ${sha} and rollback to ${previousSha} also failed; restore via git push.`,
-          { cause: { error, rollbackError } },
-        )
-      }
-      throw error
-    }
   }
 
   async deleteBranch(name: string): Promise<void> {
@@ -380,7 +432,12 @@ export class GitLabClient implements SyncClient {
             nodes {
               tagName name description createdAt releasedAt
               commit { sha }
-              assets { links { nodes { name url } } }
+              assets {
+                links(first: 100) {
+                  pageInfo { hasNextPage endCursor }
+                  nodes { name url }
+                }
+              }
             }
           }
         }
@@ -389,23 +446,51 @@ export class GitLabClient implements SyncClient {
       (data) => data.project?.releases,
     )
 
-    return nodes.map((node) => ({
-      id: node.tagName,
-      tag: node.tagName,
-      name: node.name ?? node.tagName,
-      body: node.description ?? "",
-      draft: false,
-      prerelease: false,
-      createdAt: node.createdAt,
-      publishedAt: node.releasedAt,
-      ...(node.commit?.sha ? { commitSha: node.commit.sha } : {}),
-      assets: node.assets.links.nodes.map((link) => ({
-        name: link.name,
-        url: link.url,
-        size: 0,
-        contentType: "application/octet-stream",
-      })),
-    }))
+    const releases: Release[] = []
+    for (const node of nodes) {
+      const links = await this.paginateNested<
+        {
+          project: {
+            release: { assets: { links: GraphQLPage<GlLinkNode> } } | null
+          } | null
+        },
+        GlLinkNode
+      >(
+        `query($fullPath: ID!, $tagName: String!, $cursor: String) {
+          project(fullPath: $fullPath) {
+            release(tagName: $tagName) {
+              assets {
+                links(first: 100, after: $cursor) {
+                  pageInfo { hasNextPage endCursor }
+                  nodes { name url }
+                }
+              }
+            }
+          }
+        }`,
+        { fullPath: this.fullPath, tagName: node.tagName },
+        (data) => data.project?.release?.assets.links,
+        node.assets.links,
+      )
+      releases.push({
+        id: node.tagName,
+        tag: node.tagName,
+        name: node.name ?? node.tagName,
+        body: node.description ?? "",
+        draft: false,
+        prerelease: false,
+        createdAt: node.createdAt,
+        publishedAt: node.releasedAt,
+        ...(node.commit?.sha ? { commitSha: node.commit.sha } : {}),
+        assets: links.map((link) => ({
+          name: link.name,
+          url: link.url,
+          size: 0,
+          contentType: "application/octet-stream",
+        })),
+      })
+    }
+    return releases
   }
 
   async createRelease(release: Release): Promise<Release> {
@@ -431,7 +516,7 @@ export class GitLabClient implements SyncClient {
   ): Promise<Issue[]> {
     const includeComments = options.includeComments ?? false
     const notesFragment = includeComments
-      ? "notes(first: 100) { nodes { id body system internal createdAt updatedAt url author { username } } }"
+      ? `notes(first: 100) { pageInfo { hasNextPage endCursor } nodes { ${NOTE_FIELDS} } }`
       : ""
 
     const nodes = await this.http.paginateGraphQL<GlIssuesQuery, GlIssueNode>(
@@ -441,7 +526,7 @@ export class GitLabClient implements SyncClient {
             pageInfo { hasNextPage endCursor }
             nodes {
               iid title description state confidential
-              labels(first: 50) { nodes { title } }
+              labels(first: 50) { pageInfo { hasNextPage endCursor } nodes { title } }
               ${notesFragment}
             }
           }
@@ -455,16 +540,25 @@ export class GitLabClient implements SyncClient {
     for (const node of nodes) {
       // fail-closed: never mirror confidential GitLab issues
       if (node.confidential) continue
+      const labels = await this.fetchRemainingLabels(
+        "issue",
+        node.iid,
+        node.labels,
+      )
+      const comments =
+        includeComments && node.notes
+          ? mapGlNotes(
+              await this.fetchRemainingNotes("issue", node.iid, node.notes),
+            )
+          : undefined
       issues.push({
         number: Number(node.iid),
         title: node.title,
         body: node.description ?? "",
         state: node.state === "closed" ? "closed" : "open",
-        labels: node.labels.nodes.map((l) => l.title),
+        labels: labels.map((l) => l.title),
         confidential: false,
-        ...(includeComments
-          ? { comments: mapGlNotes(node.notes?.nodes ?? []) }
-          : {}),
+        ...(includeComments ? { comments: comments ?? [] } : {}),
       })
     }
     return issues
@@ -524,7 +618,7 @@ export class GitLabClient implements SyncClient {
   ): Promise<PullRequest[]> {
     const includeComments = options.includeComments ?? false
     const notesFragment = includeComments
-      ? "notes(first: 100) { nodes { id body system internal createdAt updatedAt url author { username } } }"
+      ? `notes(first: 100) { pageInfo { hasNextPage endCursor } nodes { ${NOTE_FIELDS} } }`
       : ""
 
     const nodes = await this.http.paginateGraphQL<GlMrsQuery, GlMrNode>(
@@ -534,7 +628,7 @@ export class GitLabClient implements SyncClient {
             pageInfo { hasNextPage endCursor }
             nodes {
               iid title description state sourceBranch targetBranch
-              labels(first: 50) { nodes { title } }
+              labels(first: 50) { pageInfo { hasNextPage endCursor } nodes { title } }
               ${notesFragment}
             }
           }
@@ -544,23 +638,40 @@ export class GitLabClient implements SyncClient {
       (data) => data.project?.mergeRequests,
     )
 
-    return nodes.map((node) => ({
-      number: Number(node.iid),
-      title: node.title,
-      description: node.description ?? "",
-      sourceBranch: node.sourceBranch,
-      targetBranch: node.targetBranch,
-      labels: node.labels.nodes.map((l) => l.title),
-      state:
-        node.state === "merged"
-          ? "merged"
-          : node.state === "closed"
-            ? "closed"
-            : "open",
-      ...(includeComments
-        ? { comments: mapGlNotes(node.notes?.nodes ?? []) }
-        : {}),
-    }))
+    const prs: PullRequest[] = []
+    for (const node of nodes) {
+      const labels = await this.fetchRemainingLabels(
+        "mergeRequest",
+        node.iid,
+        node.labels,
+      )
+      const comments =
+        includeComments && node.notes
+          ? mapGlNotes(
+              await this.fetchRemainingNotes(
+                "mergeRequest",
+                node.iid,
+                node.notes,
+              ),
+            )
+          : undefined
+      prs.push({
+        number: Number(node.iid),
+        title: node.title,
+        description: node.description ?? "",
+        sourceBranch: node.sourceBranch,
+        targetBranch: node.targetBranch,
+        labels: labels.map((l) => l.title),
+        state:
+          node.state === "merged"
+            ? "merged"
+            : node.state === "closed"
+              ? "closed"
+              : "open",
+        ...(includeComments ? { comments: comments ?? [] } : {}),
+      })
+    }
+    return prs
   }
 
   async createPullRequest(pr: PullRequest): Promise<number> {

@@ -1,5 +1,10 @@
 /** Minimal fetch-based GraphQL and REST transport with typed errors. */
 
+import { assertSafeEndpointUrl } from "../config/git"
+
+const MAX_REDIRECT_HOPS = 3
+const DEFAULT_MAX_PAGES = 1000
+
 export type FetchLike = (
   input: string | URL,
   init?: RequestInit,
@@ -29,6 +34,11 @@ export type HttpClientOptions = {
   fetchFn?: FetchLike
 }
 
+export type PaginateOptions = {
+  initialCursor?: string | null
+  maxPages?: number
+}
+
 type GraphQLResponse<T> = { data?: T; errors?: Array<{ message?: string }> }
 
 export class HttpClient {
@@ -38,17 +48,71 @@ export class HttpClient {
   private readonly fetchFn: FetchLike
 
   constructor(options: HttpClientOptions) {
-    this.baseUrl = options.baseUrl.replace(/\/+$/, "")
-    this.graphqlUrl = options.graphqlUrl
+    const safeBase = assertSafeEndpointUrl(options.baseUrl)
+    const safeGraphql = assertSafeEndpointUrl(options.graphqlUrl)
+    this.baseUrl = safeBase.toString().replace(/\/+$/, "")
+    this.graphqlUrl = safeGraphql.toString()
     this.headers = options.headers
     this.fetchFn = options.fetchFn ?? fetch
+  }
+
+  private async fetchWithSafeRedirects(
+    initialUrl: string,
+    init: RequestInit,
+  ): Promise<Response> {
+    const origin = new URL(initialUrl).origin
+    let currentUrl = initialUrl
+
+    for (let hop = 0; hop <= MAX_REDIRECT_HOPS; hop++) {
+      const response = await this.fetchFn(currentUrl, {
+        ...init,
+        redirect: "manual",
+      })
+      if (response.status < 300 || response.status >= 400) {
+        return response
+      }
+
+      const location = response.headers.get("location")?.trim()
+      if (!location) {
+        throw new ApiError(
+          `HTTP redirect (${response.status}) at ${currentUrl} missing Location header.`,
+          response.status,
+          currentUrl,
+        )
+      }
+
+      if (hop === MAX_REDIRECT_HOPS) {
+        throw new ApiError(
+          `Too many redirects (>${MAX_REDIRECT_HOPS}) starting from ${initialUrl}.`,
+          response.status,
+          currentUrl,
+        )
+      }
+
+      const nextUrl = new URL(location, currentUrl)
+      assertSafeEndpointUrl(nextUrl.toString())
+      if (nextUrl.origin !== origin) {
+        throw new ApiError(
+          `Refusing cross-origin redirect from ${origin} to ${nextUrl.origin} to avoid leaking auth headers.`,
+          response.status,
+          currentUrl,
+        )
+      }
+      currentUrl = nextUrl.toString()
+    }
+
+    throw new ApiError(
+      `Too many redirects (>${MAX_REDIRECT_HOPS}) starting from ${initialUrl}.`,
+      310,
+      initialUrl,
+    )
   }
 
   async graphql<T>(
     query: string,
     variables: Record<string, unknown> = {},
   ): Promise<T> {
-    const response = await this.fetchFn(this.graphqlUrl, {
+    const response = await this.fetchWithSafeRedirects(this.graphqlUrl, {
       method: "POST",
       headers: { ...this.headers, "Content-Type": "application/json" },
       body: JSON.stringify({ query, variables }),
@@ -90,12 +154,29 @@ export class HttpClient {
     query: string,
     baseVariables: Record<string, unknown>,
     selectPage: (data: TPage) => GraphQLPage<TNode> | null | undefined,
+    options?: PaginateOptions,
   ): Promise<TNode[]> {
     const items: TNode[] = []
-    let cursor: string | null = null
+    const maxPages = options?.maxPages ?? DEFAULT_MAX_PAGES
+    const seenCursors = new Set<string>()
+    let cursor: string | null = options?.initialCursor ?? null
+    if (cursor !== null && cursor.length > 0) {
+      seenCursors.add(cursor)
+    }
+
+    let pages = 0
     let hasNextPage = true
 
     while (hasNextPage) {
+      if (pages >= maxPages) {
+        throw new ApiError(
+          `GraphQL pagination exceeded ${maxPages} pages at ${this.graphqlUrl}.`,
+          500,
+          this.graphqlUrl,
+        )
+      }
+      pages += 1
+
       const data: TPage = await this.graphql<TPage>(query, {
         ...baseVariables,
         cursor,
@@ -109,22 +190,58 @@ export class HttpClient {
         )
       }
       items.push(...page.nodes)
-      hasNextPage =
-        page.pageInfo.hasNextPage && page.pageInfo.endCursor !== null
-      cursor = page.pageInfo.endCursor
+
+      if (page.pageInfo.hasNextPage) {
+        const nextCursor = page.pageInfo.endCursor
+        if (typeof nextCursor !== "string" || nextCursor.length === 0) {
+          throw new ApiError(
+            `GraphQL pagination at ${this.graphqlUrl} returned hasNextPage=true with an empty endCursor.`,
+            500,
+            this.graphqlUrl,
+          )
+        }
+        if (seenCursors.has(nextCursor)) {
+          throw new ApiError(
+            `GraphQL pagination cursor cycle detected at ${this.graphqlUrl}.`,
+            500,
+            this.graphqlUrl,
+          )
+        }
+        seenCursors.add(nextCursor)
+        cursor = nextCursor
+      } else {
+        hasNextPage = false
+      }
     }
 
     return items
   }
 
-  async paginateRest<T>(path: string, perPage = 100): Promise<T[]> {
+  async paginateRest<T>(
+    path: string,
+    perPage = 100,
+    options?: { maxPages?: number },
+  ): Promise<T[]> {
     const items: T[] = []
+    const maxPages = options?.maxPages ?? DEFAULT_MAX_PAGES
     const sep = path.includes("?") ? "&" : "?"
+    const seenPages = new Set<string>()
     let nextPage: string | null = "1"
+    let pages = 0
 
     while (nextPage) {
+      if (pages >= maxPages) {
+        throw new ApiError(
+          `REST pagination exceeded ${maxPages} pages at ${this.baseUrl}.`,
+          500,
+          this.baseUrl,
+        )
+      }
+      seenPages.add(nextPage)
+      pages += 1
+
       const pageUrl = `${this.baseUrl}/${path.replace(/^\/+/, "")}${sep}per_page=${perPage}&page=${nextPage}`
-      const response = await this.fetchFn(pageUrl, {
+      const response = await this.fetchWithSafeRedirects(pageUrl, {
         method: "GET",
         headers: { ...this.headers },
       })
@@ -139,8 +256,18 @@ export class HttpClient {
       const batch = (await response.json()) as T[]
       items.push(...batch)
       const headerNext = response.headers.get("x-next-page")?.trim() ?? ""
-      nextPage =
-        headerNext.length > 0 && headerNext !== nextPage ? headerNext : null
+      if (headerNext.length > 0) {
+        if (seenPages.has(headerNext)) {
+          throw new ApiError(
+            `REST pagination page cycle detected at ${pageUrl} (next page ${headerNext}).`,
+            500,
+            pageUrl,
+          )
+        }
+        nextPage = headerNext
+      } else {
+        nextPage = null
+      }
     }
 
     return items
@@ -151,9 +278,7 @@ export class HttpClient {
     path: string,
     body?: unknown,
   ): Promise<T> {
-    const url = path.startsWith("http")
-      ? path
-      : `${this.baseUrl}/${path.replace(/^\/+/, "")}`
+    const url = `${this.baseUrl}/${path.replace(/^\/+/, "")}`
 
     const headers: Record<string, string> = { ...this.headers }
     const init: RequestInit = { method, headers }
@@ -162,7 +287,7 @@ export class HttpClient {
       init.body = JSON.stringify(body)
     }
 
-    const response = await this.fetchFn(url, init)
+    const response = await this.fetchWithSafeRedirects(url, init)
     if (!response.ok) {
       const detail = (await response.text()).trim()
       throw new ApiError(

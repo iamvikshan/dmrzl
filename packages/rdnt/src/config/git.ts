@@ -2,13 +2,63 @@
 
 import type { ScopedLogger } from "./logger"
 
+const BASE64_RUN_RE = /[A-Za-z0-9+/]{8,}={0,2}/g
+const BASIC_HEADER_RE = /Authorization:\s*Basic\s+[A-Za-z0-9+/=]+/gi
+
+function isLoopbackHost(hostname: string): boolean {
+  const lower = hostname.toLowerCase()
+  if (lower === "localhost" || lower === "[::1]" || lower === "::1") {
+    return true
+  }
+  return /^127\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/.test(
+    lower,
+  )
+}
+
+/**
+ * Validates that an endpoint URL uses https (or loopback http) without
+ * userinfo.
+ */
+export function assertSafeEndpointUrl(rawUrl: string): URL {
+  let parsed: URL
+  try {
+    parsed = new URL(rawUrl)
+  } catch {
+    // INTENTIONAL: omit raw URL from error in case it contains embedded credentials
+    throw new Error("invalid endpoint URL; provide a valid https:// URL")
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    throw new Error(
+      `unsupported endpoint scheme "${parsed.protocol}"; use https://`,
+    )
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error(
+      "endpoint URL must not include embedded username or password credentials",
+    )
+  }
+  if (parsed.protocol === "http:" && !isLoopbackHost(parsed.hostname)) {
+    throw new Error(
+      "cleartext http:// endpoints are rejected for non-loopback hosts; use https://",
+    )
+  }
+  return parsed
+}
+
 export function formatGitLabHost(rawHost?: string): string {
   const trimmed = (rawHost ?? "https://gitlab.com").trim().replace(/\/+$/, "")
   const base = trimmed.length > 0 ? trimmed : "https://gitlab.com"
-  if (base.startsWith("http://") || base.startsWith("https://")) {
-    return base
+  let candidate: string
+  if (base.includes("://")) {
+    candidate = base
+  } else if (base === "::1" || base.startsWith("::1:")) {
+    const rest = base.slice(3)
+    candidate = `https://[::1]${rest}`
+  } else {
+    candidate = `https://${base}`
   }
-  return `https://${base}`
+  const parsed = assertSafeEndpointUrl(candidate)
+  return parsed.origin
 }
 
 export function buildGitLabRemoteUrl(
@@ -23,14 +73,16 @@ export function buildGitHubRemoteUrl(owner: string, repo: string): string {
   return new URL(`https://github.com/${owner}/${repo}.git`).toString()
 }
 
-export function buildGitAuthArgs(
+export function buildGitAuthEnv(
   remoteUrl: string,
   username: string,
   token?: string,
   logger?: ScopedLogger,
-): string[] {
-  if (!token) return []
+  existingEnv: Record<string, string | undefined> = {},
+): Record<string, string> {
+  if (!token) return {}
 
+  const parsed = assertSafeEndpointUrl(remoteUrl)
   const encoded = encodeURIComponent(token)
   const basic = Buffer.from(`${username}:${token}`, "utf8").toString("base64")
   const header = `Authorization: Basic ${basic}`
@@ -42,28 +94,53 @@ export function buildGitAuthArgs(
     logger.maskSecret(header)
   }
 
-  const origin = new URL(remoteUrl).origin
-  return ["-c", `http.${origin}/.extraHeader=${header}`]
+  const rawCount = existingEnv.GIT_CONFIG_COUNT?.trim()
+  const baseIndex = rawCount && /^\d+$/.test(rawCount) ? Number(rawCount) : 0
+  return {
+    GIT_CONFIG_COUNT: String(baseIndex + 1),
+    [`GIT_CONFIG_KEY_${baseIndex}`]: `http.${parsed.origin}/.extraHeader`,
+    [`GIT_CONFIG_VALUE_${baseIndex}`]: header,
+  }
+}
+
+function normalizeBase64(value: string): string {
+  return value.replaceAll(/=+$/g, "")
+}
+
+function isStrictBase64Match(candidate: string, secrets: string[]): boolean {
+  const decodedBuf = Buffer.from(candidate, "base64")
+  if (
+    normalizeBase64(decodedBuf.toString("base64")) !==
+    normalizeBase64(candidate)
+  ) {
+    return false
+  }
+  const decoded = decodedBuf.toString("utf8")
+  const colonIdx = decoded.indexOf(":")
+  const password = colonIdx >= 0 ? decoded.slice(colonIdx + 1) : decoded
+  return secrets.some((s) => password === s || decoded === s)
 }
 
 export function redactSecrets(
   text: string,
   secrets: ReadonlyArray<string | undefined>,
 ): string {
-  let sanitized = text
-  for (const secret of secrets) {
-    if (!secret) continue
-    sanitized = sanitized.replaceAll(secret, "***")
+  let sanitized = text.replace(BASIC_HEADER_RE, "Authorization: Basic ***")
+  const validSecrets = secrets.filter(
+    (s): s is string => typeof s === "string" && s.length > 0,
+  )
+  if (validSecrets.length === 0) return sanitized
+
+  sanitized = sanitized.replace(BASE64_RUN_RE, (candidate) =>
+    isStrictBase64Match(candidate, validSecrets) ? "***" : candidate,
+  )
+
+  for (const secret of validSecrets) {
     const encoded = encodeURIComponent(secret)
     if (encoded !== secret) {
       sanitized = sanitized.replaceAll(encoded, "***")
     }
-    const glBasic = Buffer.from(`oauth2:${secret}`, "utf8").toString("base64")
-    sanitized = sanitized.replaceAll(glBasic, "***")
-    const ghBasic = Buffer.from(`x-access-token:${secret}`, "utf8").toString(
-      "base64",
-    )
-    sanitized = sanitized.replaceAll(ghBasic, "***")
+    sanitized = sanitized.replaceAll(secret, "***")
   }
   return sanitized
 }

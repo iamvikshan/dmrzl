@@ -5,7 +5,7 @@ import type { FetchLike } from "./http"
 
 function createClient(
   fetchFn: FetchLike,
-  resolveVisibility?: () => Promise<"public" | "private">,
+  resolveVisibility?: () => Promise<"public" | "internal" | "private">,
 ): GitLabClient {
   return new GitLabClient({
     token: "glpat_test",
@@ -16,9 +16,48 @@ function createClient(
 }
 
 describe("GitLabClient", () => {
-  it("excludes confidential issues and internal/system notes fail-closed", async () => {
-    const client = createClient(() =>
-      Promise.resolve(
+  it("excludes confidential issues and filters internal/system notes across paginated notes", async () => {
+    const client = createClient((_input, init) => {
+      const body = JSON.parse(
+        typeof init?.body === "string" ? init.body : "{}",
+      ) as {
+        query: string
+        variables: { cursor?: string | null; iid?: string }
+      }
+      if (body.query.includes("issue(iid: $iid)")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              data: {
+                project: {
+                  issue: {
+                    notes: {
+                      pageInfo: { hasNextPage: false, endCursor: null },
+                      nodes: [
+                        {
+                          id: "gid://gitlab/Note/12",
+                          body: "public comment on page 2",
+                          system: false,
+                          internal: false,
+                          createdAt: "2026-01-02T00:00:00Z",
+                          updatedAt: "2026-01-02T00:00:00Z",
+                          url: "https://gitlab.com/iamvikshan/dmrzl/-/issues/2#note_12",
+                          author: { username: "vik" },
+                        },
+                      ],
+                    },
+                  },
+                },
+              },
+            }),
+          ),
+        )
+      }
+
+      expect(body.query).toContain("confidential")
+      expect(body.query).toContain("internal")
+      expect(body.query).toContain("system")
+      return Promise.resolve(
         new Response(
           JSON.stringify({
             data: {
@@ -32,8 +71,14 @@ describe("GitLabClient", () => {
                       description: "do not leak",
                       state: "opened",
                       confidential: true,
-                      labels: { nodes: [] },
-                      notes: { nodes: [] },
+                      labels: {
+                        pageInfo: { hasNextPage: false, endCursor: null },
+                        nodes: [],
+                      },
+                      notes: {
+                        pageInfo: { hasNextPage: false, endCursor: null },
+                        nodes: [],
+                      },
                     },
                     {
                       iid: "2",
@@ -41,8 +86,12 @@ describe("GitLabClient", () => {
                       description: "safe",
                       state: "opened",
                       confidential: false,
-                      labels: { nodes: [{ title: "bug" }] },
+                      labels: {
+                        pageInfo: { hasNextPage: false, endCursor: null },
+                        nodes: [{ title: "bug" }],
+                      },
                       notes: {
+                        pageInfo: { hasNextPage: true, endCursor: "nc1" },
                         nodes: [
                           {
                             id: "gid://gitlab/Note/10",
@@ -64,16 +113,6 @@ describe("GitLabClient", () => {
                             url: "https://gitlab.com/iamvikshan/dmrzl/-/issues/2#note_11",
                             author: { username: "vik" },
                           },
-                          {
-                            id: "gid://gitlab/Note/12",
-                            body: "public comment",
-                            system: false,
-                            internal: false,
-                            createdAt: "2026-01-01T00:00:00Z",
-                            updatedAt: "2026-01-01T00:00:00Z",
-                            url: "https://gitlab.com/iamvikshan/dmrzl/-/issues/2#note_12",
-                            author: { username: "vik" },
-                          },
                         ],
                       },
                     },
@@ -83,15 +122,27 @@ describe("GitLabClient", () => {
             },
           }),
         ),
-      ),
-    )
+      )
+    })
 
     const issues = await client.fetchIssues({ includeComments: true })
     expect(issues).toHaveLength(1)
     expect(issues[0]?.number).toBe(2)
     expect(issues[0]?.comments).toHaveLength(1)
     expect(issues[0]?.comments?.[0]?.id).toBe(12)
-    expect(issues[0]?.comments?.[0]?.body).toBe("public comment")
+    expect(issues[0]?.comments?.[0]?.body).toBe("public comment on page 2")
+  })
+
+  it("preserves internal visibility", async () => {
+    const client = createClient(() =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({ data: { project: { visibility: "internal" } } }),
+          { status: 200 },
+        ),
+      ),
+    )
+    expect(await client.getVisibility()).toBe("internal")
   })
 
   it("creates an empty GitLab project in resolved namespace matching visibility on 404", async () => {
@@ -142,10 +193,12 @@ describe("GitLabClient", () => {
     ])
   })
 
-  it("reuses existing project ID without creating on 200", async () => {
+  it("reuses existing project ID via encoded GET without creating on 200", async () => {
     let calls = 0
-    const client = createClient(() => {
+    const client = createClient((input, init) => {
       calls += 1
+      expect(init?.method).toBe("GET")
+      expect(String(input)).toEndWith("/projects/iamvikshan%2Fdmrzl")
       return Promise.resolve(
         new Response(
           JSON.stringify({ id: 555, path_with_namespace: "iamvikshan/dmrzl" }),
@@ -186,52 +239,16 @@ describe("GitLabClient", () => {
     expect(branches.map((b) => b.name)).toEqual(["main", "feat/a"])
   })
 
-  it("rolls back branch to previous SHA if recreate fails during updateBranch", async () => {
-    const postRefs: string[] = []
-    let postCount = 0
-    const client = createClient((input, init) => {
-      const url = String(input)
-      if (init?.method === "GET" && url.includes("/commits/")) {
-        return Promise.resolve(
-          new Response(JSON.stringify({ id: "newsha" }), { status: 200 }),
-        )
-      }
-      if (init?.method === "GET" && url.includes("/branches/")) {
-        return Promise.resolve(
-          new Response(
-            JSON.stringify({
-              name: "feat/x",
-              protected: false,
-              commit: { id: "oldsha" },
-            }),
-            { status: 200 },
-          ),
-        )
-      }
-      if (init?.method === "DELETE") {
-        return Promise.resolve(new Response(null, { status: 204 }))
-      }
-      if (init?.method === "POST") {
-        postCount += 1
-        const body = JSON.parse(
-          typeof init.body === "string" ? init.body : "{}",
-        ) as { ref: string }
-        postRefs.push(body.ref)
-        if (postCount === 1) {
-          return Promise.resolve(new Response("Protected", { status: 403 }))
-        }
-        return Promise.resolve(
-          new Response(JSON.stringify({}), { status: 201 }),
-        )
-      }
-      return Promise.resolve(new Response("Unexpected", { status: 500 }))
-    })
+  it("fails closed on updateBranch over REST", async () => {
+    const client = createClient(() =>
+      Promise.resolve(new Response("should not be called", { status: 500 })),
+    )
 
     const err = await client
       .updateBranch("feat/x", "newsha")
       .catch((error: unknown) => error)
     expect(err).toBeInstanceOf(Error)
-    expect(postRefs).toEqual(["newsha", "oldsha"])
+    expect((err as Error).message).toContain("use git push")
   })
 
   it("maps GraphQL merge requests and filters internal/system notes", async () => {
@@ -251,8 +268,12 @@ describe("GitLabClient", () => {
                       state: "merged",
                       sourceBranch: "feat/rdnt",
                       targetBranch: "main",
-                      labels: { nodes: [{ title: "enhancement" }] },
+                      labels: {
+                        pageInfo: { hasNextPage: false, endCursor: null },
+                        nodes: [{ title: "enhancement" }],
+                      },
                       notes: {
+                        pageInfo: { hasNextPage: false, endCursor: null },
                         nodes: [
                           {
                             id: "gid://gitlab/Note/20",

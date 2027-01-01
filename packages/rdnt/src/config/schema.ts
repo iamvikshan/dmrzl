@@ -36,6 +36,18 @@ export const PROTECTED_BRANCHES: readonly string[] = [
   "release",
 ]
 
+/** Matches a branch name against a glob (`*`) or explicit regex (`^...`). */
+export function matchBranchPattern(name: string, pattern?: string): boolean {
+  if (!pattern || pattern === "*") return true
+  if (pattern.startsWith("^")) {
+    return new RegExp(pattern).test(name)
+  }
+  const escaped = pattern
+    .replaceAll(/[.+?^${}()|[\]\\]/g, "\\$&")
+    .replaceAll("*", ".*")
+  return new RegExp(`^${escaped}$`).test(name)
+}
+
 const CommentAttributionSchema = z.object({
   includeAuthor: z.boolean().default(true),
   includeTimestamp: z.boolean().default(true),
@@ -168,7 +180,10 @@ function defaultSyncConfig(): SyncConfig {
         createMergeCommits: true,
         mergeMessage: "Sync: Merge timeline from {source} to {target}",
       },
-      botBranches: { strategy: "delete-orphaned", patterns: [] },
+      botBranches: {
+        strategy: "delete-orphaned",
+        patterns: [...BOT_BRANCH_DEFAULTS],
+      },
     },
     tags: { enabled: true, divergentCommitStrategy: "skip", pattern: "*" },
     releases: {

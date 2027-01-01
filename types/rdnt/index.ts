@@ -1,6 +1,6 @@
 /** Shared rdnt types (GitHub/GitLab sync engine contracts). */
 
-export type Visibility = "public" | "private"
+export type Visibility = "public" | "internal" | "private"
 
 export type Repository = {
   owner: string
@@ -159,6 +159,8 @@ export type RdntConfig = {
   gitlab: GitLabPlatformConfig
 }
 
+export type UpdateBranchOptions = { force?: boolean }
+
 export type SyncClient = {
   readonly platform: "github" | "gitlab"
   readonly repo: Repository
@@ -167,7 +169,11 @@ export type SyncClient = {
   updateDescription(description: string): Promise<void>
   fetchBranches(filter?: BranchFilterOptions): Promise<Branch[]>
   createBranch(name: string, sha: string): Promise<void>
-  updateBranch(name: string, sha: string): Promise<void>
+  updateBranch(
+    name: string,
+    sha: string,
+    options?: UpdateBranchOptions,
+  ): Promise<void>
   deleteBranch(name: string): Promise<void>
   commitExists(sha: string): Promise<boolean>
   fetchTags(): Promise<Tag[]>
