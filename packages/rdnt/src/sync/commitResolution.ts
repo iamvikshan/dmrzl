@@ -38,7 +38,10 @@ export function createTargetCommitResolver(
         return null
       }
       return match.sha
-    })()
+    })().catch((error: unknown) => {
+      cached = undefined
+      throw error
+    })
     return cached
   }
 }

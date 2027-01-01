@@ -60,6 +60,9 @@ describe("markdown helpers", () => {
 
     const listOpen = "- ```ts\n  const x = 1"
     expect(closeUnclosedCodeFence(listOpen)).toBe(listOpen + "\n  ```")
+
+    const numberedClosed = "10. ```ts\n    const x = 1\n    ```"
+    expect(closeUnclosedCodeFence(numberedClosed)).toBe(numberedClosed)
   })
 })
 

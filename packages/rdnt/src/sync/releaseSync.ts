@@ -35,12 +35,13 @@ async function syncExistingRelease(
   result: SyncStepResult,
   options: { dryRun?: boolean; logger?: ScopedLogger },
 ): Promise<void> {
-  if (
-    existing.name === release.name &&
-    existing.body === release.body &&
-    existing.draft === release.draft &&
-    existing.prerelease === release.prerelease
-  ) {
+  const metadataUnchanged =
+    existing.name === release.name && existing.body === release.body
+  const stateUnchanged =
+    target.platform !== "github" ||
+    (existing.draft === release.draft &&
+      existing.prerelease === release.prerelease)
+  if (metadataUnchanged && stateUnchanged) {
     result.skipped += 1
     return
   }

@@ -57,7 +57,12 @@ async function isDivergentFromTarget(
   branchName: string,
   ctx: PushContext,
 ): Promise<boolean> {
-  if (ctx.historyStrategy === "force-match") return false
+  if (
+    ctx.options.config.historySync?.enabled === false ||
+    ctx.historyStrategy === "force-match"
+  ) {
+    return false
+  }
   const targetRef = `refs/remotes/rdnt-target/${branchName}`
   const sourceRef = `refs/remotes/rdnt-source/${branchName}`
   const env = { ...ctx.baseEnv, ...ctx.targetAuthEnv }
@@ -77,9 +82,13 @@ async function isDivergentFromTarget(
     })
     return false
   } catch (error) {
-    // INTENTIONAL: non-zero merge-base exit means target has commits not in source (divergent)
+    // INTENTIONAL: exit code 1 from merge-base --is-ancestor means divergent; rethrow operational errors
+    const message = error instanceof Error ? error.message : String(error)
+    if (!/failed with exit code 1(?::|;)/.test(message)) {
+      throw error
+    }
     ctx.options.logger?.warning(
-      `branch "${branchName}" diverged on target (strategy=${ctx.historyStrategy}): ${error instanceof Error ? error.message : String(error)}`,
+      `branch "${branchName}" diverged on target (strategy=${ctx.historyStrategy}): ${message}`,
     )
     return true
   }

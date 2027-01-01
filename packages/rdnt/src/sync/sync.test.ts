@@ -238,7 +238,7 @@ describe("sync steps", () => {
         ],
       }),
       makeClient(
-        "gitlab",
+        "github",
         {
           releases: [
             {

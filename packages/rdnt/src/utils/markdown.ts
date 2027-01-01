@@ -109,11 +109,16 @@ export function closeUnclosedCodeFence(body: string): string {
   if (!opener) return normalized
 
   const closingLine = lines[last.map[1] - 1] ?? ""
-  // CommonMark allows at most 3 leading spaces before a closing fence; tabs expand to 4 columns
+  // CommonMark allows at most 3 leading spaces inside the opener's container; tabs expand to 4 columns
+  const listIndentWidth = opener.containerPrefix.replaceAll(">", "").length
+  const listIndent =
+    opener.quoteDepth === 0 && listIndentWidth > 0
+      ? `[ ]{0,${listIndentWidth}}`
+      : ""
   const quotePrefix =
     opener.quoteDepth > 0 ? `(?:[ ]{0,3}>[ \\t]?){${opener.quoteDepth}}` : ""
   const closeRegex = new RegExp(
-    `^${quotePrefix}[ ]{0,3}\\${opener.fenceChar}{${opener.fenceLen},}[ \\t]*$`,
+    `^${quotePrefix}${listIndent}[ ]{0,3}\\${opener.fenceChar}{${opener.fenceLen},}[ \\t]*$`,
   )
   if (last.map[1] > last.map[0] + 1 && closeRegex.test(closingLine)) {
     return normalized
