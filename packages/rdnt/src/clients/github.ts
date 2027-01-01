@@ -14,7 +14,7 @@ import type {
 } from "#types/rdnt"
 
 import { createLogger, type ScopedLogger } from "../config/logger"
-import { ApiError, type FetchLike, type GraphQLPage, HttpClient } from "./http"
+import { type FetchLike, type GraphQLPage, HttpClient } from "./http"
 
 export type GitHubClientOptions = {
   token: string
@@ -264,26 +264,22 @@ export class GitHubClient implements SyncClient {
   }
 
   async commitExists(sha: string): Promise<boolean> {
-    try {
-      const data = await this.http.graphql<{
-        repository: { object: { oid: string } | null } | null
-      }>(
-        `query($owner: String!, $repo: String!, $sha: GitObjectID!) {
-          repository(owner: $owner, name: $repo) {
-            object(oid: $sha) { oid }
-          }
-        }`,
-        { owner: this.repo.owner, repo: this.repo.repo, sha },
+    const data = await this.http.graphql<{
+      repository: { object: { oid: string } | null } | null
+    }>(
+      `query($owner: String!, $repo: String!, $sha: GitObjectID!) {
+        repository(owner: $owner, name: $repo) {
+          object(oid: $sha) { oid }
+        }
+      }`,
+      { owner: this.repo.owner, repo: this.repo.repo, sha },
+    )
+    if (!data.repository) {
+      throw new Error(
+        `GitHub repository ${this.repo.owner}/${this.repo.repo} not found during commit lookup; verify repo and token access.`,
       )
-      return data.repository?.object?.oid === sha
-    } catch (error) {
-      // INTENTIONAL: missing or unreadable commit objects evaluate to false
-      if (error instanceof ApiError && error.status === 404) return false
-      this.log.debug(
-        `commit lookup failed for ${sha}: ${error instanceof Error ? error.message : String(error)}`,
-      )
-      return false
     }
+    return data.repository.object?.oid === sha
   }
 
   async fetchTags(): Promise<Tag[]> {

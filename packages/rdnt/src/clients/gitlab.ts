@@ -98,6 +98,8 @@ type GlTagRest = {
   commit: { id: string; committed_date?: string }
 }
 
+type GlNamespaceRest = { id: number; path: string; full_path: string }
+
 function parseGidNumber(gid: string): number | undefined {
   const match = /(\d+)$/.exec(gid)
   return match ? Number(match[1]) : undefined
@@ -163,6 +165,25 @@ export class GitLabClient implements SyncClient {
       : encodeURIComponent(this.fullPath)
   }
 
+  private async resolveNamespaceId(owner: string): Promise<number> {
+    const namespaces = await this.http.rest<GlNamespaceRest[]>(
+      "GET",
+      `namespaces?search=${encodeURIComponent(owner)}`,
+    )
+    const target = owner.toLowerCase()
+    const match = namespaces.find(
+      (ns) =>
+        ns.full_path.toLowerCase() === target ||
+        ns.path.toLowerCase() === target,
+    )
+    if (!match) {
+      throw new Error(
+        `GitLab namespace "${owner}" not found; verify gitlab.owner and token permissions.`,
+      )
+    }
+    return match.id
+  }
+
   async ensureProject(): Promise<number> {
     if (this.projectId !== null) return this.projectId
 
@@ -180,6 +201,7 @@ export class GitLabClient implements SyncClient {
       }
     }
 
+    const namespaceId = await this.resolveNamespaceId(this.repo.owner)
     const visibility: Visibility = this.resolveVisibility
       ? await this.resolveVisibility()
       : "private"
@@ -189,6 +211,7 @@ export class GitLabClient implements SyncClient {
     }>("POST", "projects", {
       name: this.repo.repo,
       path: this.repo.repo,
+      namespace_id: namespaceId,
       visibility,
       initialize_with_readme: false,
     })
@@ -250,9 +273,8 @@ export class GitLabClient implements SyncClient {
   }
 
   async fetchBranches(filter?: BranchFilterOptions): Promise<Branch[]> {
-    const raw = await this.http.rest<GlBranchRest[]>(
-      "GET",
-      `projects/${this.projectRef()}/repository/branches?per_page=100`,
+    const raw = await this.http.paginateRest<GlBranchRest>(
+      `projects/${this.projectRef()}/repository/branches`,
     )
     const branches: Branch[] = []
     for (const item of raw) {
@@ -279,8 +301,36 @@ export class GitLabClient implements SyncClient {
   }
 
   async updateBranch(name: string, sha: string): Promise<void> {
+    const targetExists = await this.commitExists(sha)
+    if (!targetExists) {
+      throw new Error(
+        `cannot update GitLab branch "${name}": target commit ${sha} does not exist in ${this.fullPath}`,
+      )
+    }
+    const existing = await this.http.rest<GlBranchRest>(
+      "GET",
+      `projects/${this.projectRef()}/repository/branches/${encodeURIComponent(name)}`,
+    )
+    const previousSha = existing.commit.id
+    if (previousSha === sha) return
+
     await this.deleteBranch(name)
-    await this.createBranch(name, sha)
+    try {
+      await this.createBranch(name, sha)
+    } catch (error) {
+      // INTENTIONAL: best-effort rollback to previous branch SHA before rethrowing
+      this.log.warning(
+        `failed to recreate GitLab branch "${name}" at ${sha}; restoring ${previousSha}`,
+      )
+      await this.createBranch(name, previousSha).catch(
+        (rollbackError: unknown) => {
+          this.log.error(
+            `rollback failed for GitLab branch "${name}": ${rollbackError instanceof Error ? rollbackError.message : String(rollbackError)}`,
+          )
+        },
+      )
+      throw error
+    }
   }
 
   async deleteBranch(name: string): Promise<void> {
@@ -298,19 +348,14 @@ export class GitLabClient implements SyncClient {
       )
       return true
     } catch (error) {
-      // INTENTIONAL: missing or unreadable commits evaluate to false
       if (error instanceof ApiError && error.status === 404) return false
-      this.log.debug(
-        `GitLab commit lookup failed for ${sha}: ${error instanceof Error ? error.message : String(error)}`,
-      )
-      return false
+      throw error
     }
   }
 
   async fetchTags(): Promise<Tag[]> {
-    const raw = await this.http.rest<GlTagRest[]>(
-      "GET",
-      `projects/${this.projectRef()}/repository/tags?per_page=100`,
+    const raw = await this.http.paginateRest<GlTagRest>(
+      `projects/${this.projectRef()}/repository/tags`,
     )
     return raw.map((item) => ({
       name: item.name,

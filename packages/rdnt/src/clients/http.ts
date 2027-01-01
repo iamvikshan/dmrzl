@@ -101,11 +101,46 @@ export class HttpClient {
         cursor,
       })
       const page = selectPage(data)
-      if (!page) break
+      if (!page) {
+        throw new ApiError(
+          `GraphQL target resource not found or inaccessible at ${this.graphqlUrl}; verify repository path and token permissions.`,
+          404,
+          this.graphqlUrl,
+        )
+      }
       items.push(...page.nodes)
       hasNextPage =
         page.pageInfo.hasNextPage && page.pageInfo.endCursor !== null
       cursor = page.pageInfo.endCursor
+    }
+
+    return items
+  }
+
+  async paginateRest<T>(path: string, perPage = 100): Promise<T[]> {
+    const items: T[] = []
+    const sep = path.includes("?") ? "&" : "?"
+    let nextPage: string | null = "1"
+
+    while (nextPage) {
+      const pageUrl = `${this.baseUrl}/${path.replace(/^\/+/, "")}${sep}per_page=${perPage}&page=${nextPage}`
+      const response = await this.fetchFn(pageUrl, {
+        method: "GET",
+        headers: { ...this.headers },
+      })
+      if (!response.ok) {
+        const detail = (await response.text()).trim()
+        throw new ApiError(
+          `HTTP GET ${pageUrl} failed (${response.status})${detail ? `: ${detail}` : ""}; verify token scopes and target resource.`,
+          response.status,
+          pageUrl,
+        )
+      }
+      const batch = (await response.json()) as T[]
+      items.push(...batch)
+      const headerNext = response.headers.get("x-next-page")?.trim() ?? ""
+      nextPage =
+        headerNext.length > 0 && headerNext !== nextPage ? headerNext : null
     }
 
     return items

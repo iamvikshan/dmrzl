@@ -46,6 +46,26 @@ describe("HttpClient", () => {
     expect((err as ApiError).message).toContain("Bad credentials")
   })
 
+  it("throws ApiError(404) when paginateGraphQL resolves to a null resource", async () => {
+    const client = createMockClient(() =>
+      Promise.resolve(
+        new Response(JSON.stringify({ data: { project: null } }), {
+          status: 200,
+        }),
+      ),
+    )
+
+    const err = await client
+      .paginateGraphQL<{ project: null }, never>(
+        "query { project { id } }",
+        {},
+        () => null,
+      )
+      .catch((error: unknown) => error)
+    expect(err).toBeInstanceOf(ApiError)
+    expect((err as ApiError).status).toBe(404)
+  })
+
   it("throws ApiError on non-2xx HTTP status for GraphQL and REST", async () => {
     const client = createMockClient(() =>
       Promise.resolve(new Response("Not Found", { status: 404 })),
