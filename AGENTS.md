@@ -29,8 +29,8 @@ and terminal-native (4-5 chars).
   messages (keep acronyms like CLI, API, REST, GraphQL, CI, PR, TS, YAML, JSON,
   SHA256, AOT, MITNC and proper nouns like GitHub, GitLab, Bun, TypeScript,
   Foundation, Demerzel capitalized).
-- zero emojis anywhere: terminal output, logs, comments, READMEs, and PR
-  descriptions.
+- new terminal output, logs, comments, READMEs, and PR descriptions must contain
+  no emojis.
 - every error message must be actionable: state what failed and what to do next.
 
 ## safety and active tool invariants
@@ -72,9 +72,10 @@ and terminal-native (4-5 chars).
   external data with `zod`.
 - zero non-null assertions (`!`) in new code.
 - prefer `type` over `interface` (`typescript/consistent-type-definitions`).
-- shared and package-scoped type declarations live under root `types/`
-  (`types/core/`, `types/nkrn/`, `types/rdnt/`, `types/whspr/`) and are imported
-  via `#types/*`.
+- shared declarations intended for cross-package use may live under root
+  `types/` (`types/core/`, `types/nkrn/`, `types/rdnt/`, `types/whspr/`) and be
+  imported via `#types/*`; package-internal types remain beside their
+  implementations.
 
 ### Bun-native and minimal dependencies
 

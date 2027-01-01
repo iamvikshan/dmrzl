@@ -99,7 +99,7 @@ jobs:
           TAG_OVERRIDE: ${{ inputs.tag_override }}
           PACKAGE: ${{ inputs.package }}
         run: |
-          if [[ "$TAG_OVERRIDE" != *$'\n'* ]] && [[ "$TAG_OVERRIDE" =~ ^${PACKAGE}-v?[0-9]+\.[0-9]+\.[0-9]+(-(0|[1-9][0-9]*|[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[A-Za-z-][0-9A-Za-z-]*))*)?$ ]]; then
+          if [[ "$TAG_OVERRIDE" != *$'\n'* ]] && [[ "$TAG_OVERRIDE" =~ ^${PACKAGE}-v?[0-9]+\.[0-9]+\.[0-9]+(-(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?$ ]]; then
             echo "new_tag=${TAG_OVERRIDE}" >> "$GITHUB_OUTPUT"
             echo "version=$(printf '%s\n' "$TAG_OVERRIDE" | sed "s/^${PACKAGE}-v\?//")" >> "$GITHUB_OUTPUT"
           else
@@ -119,10 +119,31 @@ jobs:
             exit 0
           fi
           COMMIT_MSG="$(git log -1 --pretty=%B)"
-          TAG="$(printf '%s\n' "$COMMIT_MSG" | grep -oE "\[release:\s*${PKG}-v?[0-9]+\.[0-9]+\.[0-9]+(-(0|[1-9][0-9]*|[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[A-Za-z-][0-9A-Za-z-]*))*)?\]" | head -1 | sed -E 's/\[release:\s*//; s/\]//')"
-          if [ -n "$TAG" ]; then
-            echo "new_tag=${TAG}" >> "$GITHUB_OUTPUT"
-            echo "version=$(printf '%s\n' "$TAG" | sed "s/^${PKG}-v\?//")" >> "$GITHUB_OUTPUT"
+          DIRECTIVES="$(printf '%s\n' "$COMMIT_MSG" | grep -oE '\[release:[^]]*\]' || true)"
+          if [ -z "$DIRECTIVES" ]; then
+            exit 0
+          fi
+          MATCHED=""
+          while IFS= read -r DIR; do
+            [ -z "$DIR" ] && continue
+            TAG="$(printf '%s' "$DIR" | sed -E 's/^\[release:[[:space:]]*//; s/[[:space:]]*\]$//')"
+            if [[ "$TAG" =~ ^(nkrn|rdnt|whspr)-v?[0-9]+\.[0-9]+\.[0-9]+(-(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?$ ]] && [[ "${BASH_REMATCH[1]}" != "$PKG" ]]; then
+              continue
+            fi
+            if [[ "$TAG" =~ ^${PKG}-v?[0-9]+\.[0-9]+\.[0-9]+(-(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?$ ]]; then
+              if [ -n "$MATCHED" ]; then
+                echo "Error: Multiple [release: ...] directives found for package '${PKG}'" >&2
+                exit 1
+              fi
+              MATCHED="$TAG"
+            else
+              echo "Error: Invalid release directive '${DIR}' for package '${PKG}'" >&2
+              exit 1
+            fi
+          done <<< "$DIRECTIVES"
+          if [ -n "$MATCHED" ]; then
+            echo "new_tag=${MATCHED}" >> "$GITHUB_OUTPUT"
+            echo "version=$(printf '%s\n' "$MATCHED" | sed "s/^${PKG}-v\?//")" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Auto-bump from latest tag

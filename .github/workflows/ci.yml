@@ -26,6 +26,7 @@ jobs:
       fmt: ${{ steps.outcomes.outputs.fmt }}
       lint: ${{ steps.outcomes.outputs.lint }}
       typecheck: ${{ steps.outcomes.outputs.typecheck }}
+      build: ${{ steps.outcomes.outputs.build }}
       tests: ${{ steps.outcomes.outputs.tests }}
     steps:
       - name: Checkout repository
@@ -50,6 +51,10 @@ jobs:
         id: typecheck
         run: bun run --workspaces check
 
+      - name: Build JS bundle
+        id: build
+        run: bun run --filter @dmrzl/nkrn build
+
       - name: Run tests
         id: tests
         run: bun run test
@@ -63,6 +68,7 @@ jobs:
           OUTCOME_FMT: ${{ steps.fmt.outcome }}
           OUTCOME_LINT: ${{ steps.lint.outcome }}
           OUTCOME_TYPECHECK: ${{ steps.typecheck.outcome }}
+          OUTCOME_BUILD: ${{ steps.build.outcome }}
           OUTCOME_TESTS: ${{ steps.tests.outcome }}
         run: |
           {
@@ -71,6 +77,7 @@ jobs:
             echo "fmt=${OUTCOME_FMT}"
             echo "lint=${OUTCOME_LINT}"
             echo "typecheck=${OUTCOME_TYPECHECK}"
+            echo "build=${OUTCOME_BUILD}"
             echo "tests=${OUTCOME_TESTS}"
           } >> "$GITHUB_OUTPUT"
 
@@ -95,6 +102,7 @@ jobs:
           OUTCOME_FMT: ${{ needs.check.outputs.fmt }}
           OUTCOME_LINT: ${{ needs.check.outputs.lint }}
           OUTCOME_TYPECHECK: ${{ needs.check.outputs.typecheck }}
+          OUTCOME_BUILD: ${{ needs.check.outputs.build }}
           OUTCOME_TESTS: ${{ needs.check.outputs.tests }}
           RUN_URL:
             ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{
@@ -112,6 +120,7 @@ jobs:
           | Formatting (\`bun run fmt:check\`) | \`${OUTCOME_FMT}\` |
           | Lint (\`oxlint\`) | \`${OUTCOME_LINT}\` |
           | Typecheck (\`bun run --workspaces check\`) | \`${OUTCOME_TYPECHECK}\` |
+          | Build (\`nkrn\` JS bundle) | \`${OUTCOME_BUILD}\` |
           | Tests (\`bun run test\`) | \`${OUTCOME_TESTS}\` |
           EOF
           gh api -X PUT \

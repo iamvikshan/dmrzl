@@ -1,22 +1,41 @@
 /**
- * Dmrzl's local oxlint rules — AST-shaped AGENTS.md laws that built-in oxlint
+ * Dmrzl local oxlint rules — AST-shaped AGENTS.md laws that built-in oxlint
  * rules do not express. Ported from pedie's non-UI rule set.
  */
 
-type Node = { type: string }
+type Loc = { start?: { line?: number }; end?: { line?: number } }
+
+type Node = { type: string; loc?: Loc; range?: [number, number] }
 
 type LiteralNode = Node & { value?: unknown }
+
+type TemplateElementNode = Node & {
+  value?: { raw?: string; cooked?: string | null }
+}
 
 type TsAsExpressionNode = Node & {
   expression?: TsAsExpressionNode
   typeAnnotation?: { type?: string }
-  loc?: { start?: { line?: number } }
 }
 
-type Comment = {
-  value: string
-  loc?: { start?: { line?: number }; end?: { line?: number } }
+type AstNode = Node & {
+  body?: AstNode | AstNode[]
+  consequent?: AstNode | AstNode[]
+  alternate?: AstNode | null
+  cases?: AstNode[]
+  block?: AstNode
+  handler?: AstNode | null
+  finalizer?: AstNode | null
+  expression?: AstNode
+  argument?: AstNode | null
+  callee?: AstNode
+  object?: AstNode
+  property?: AstNode
+  name?: string
+  computed?: boolean
 }
+
+type Comment = { value: string; loc?: Loc; range?: [number, number] }
 
 type Context = {
   report: (descriptor: { message: string; node: unknown }) => void
@@ -30,19 +49,18 @@ type Context = {
 const EMOJI =
   /(?![\u{2190}-\u{21FF}\u{2200}-\u{22FF}])[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}]/u
 
-const LOG_CALLS = /\b(?:console\.(?:error|warn|info)|logError)\b/
-
 const SUPPRESSION =
   /^(?:@ts-(?:expect-error|ignore|nocheck)|(?:es|ox)lint-disable)/
 
 const INTENTIONAL = /INTENTIONAL:\s*\S.{9,}/s
 const INTENTIONAL_LINE = /^INTENTIONAL:\s*\S.{9,}/s
-const TS_CODE = /\bTS\d{4,5}\b/
+const TS_CODE = /^@ts-expect-error\s+TS\d{4,5}(?:\s|$)/
 const BLANKET_DISABLE = /^(?:es|ox)lint-disable(?!-(?:next-)?line)\b/
 const SCOPED_DISABLE = /^(?:es|ox)lint-disable-(?:next-)?line\b/
+const RULE_TOKEN = /^(?:[a-z0-9_-]+\/)?[a-z0-9_-]+$/i
 
 const ARCHAEOLOGY = [
-  /(?<=[\w`'"]\s)(?<!\b(?:is|are|was|were|be|been|being)\s)used to\b/i,
+  /(?<!\b(?:is|are|was|were)\s)\b(?:this|it|we|they|that)\s+used to\b/i,
   /\bno longer\b/i,
   /\bthe (?:old|former)\b/i,
   /\bthe (?:previous|original) [`'"A-Z]/,
@@ -75,8 +93,11 @@ function blockHasExplainer(byLine: Map<number, string>, line: number): boolean {
 }
 
 function namesARule(text: string): boolean {
-  const rest = text.replace(SCOPED_DISABLE, "").split("--")[0]?.trim()
-  return Boolean(rest && /[a-z0-9/_-]+/i.test(rest))
+  const withoutPrefix = text.replace(SCOPED_DISABLE, "")
+  const beforeReason = withoutPrefix.split(/--|\bINTENTIONAL:/)[0]?.trim() ?? ""
+  if (!beforeReason) return false
+  const tokens = beforeReason.split(/[\s,]+/).filter(Boolean)
+  return tokens.length > 0 && tokens.every((tok) => RULE_TOKEN.test(tok))
 }
 
 function suppressionFaults(text: string, explained: boolean): string[] {
@@ -117,20 +138,136 @@ function hasDoubleAssertionExplainer(context: Context, line: number): boolean {
   return INTENTIONAL.test(sameLine) || INTENTIONAL_LINE.test(prevLine)
 }
 
+function isLogCall(node: AstNode): boolean {
+  if (node.type !== "CallExpression" || !node.callee) return false
+  const callee = node.callee
+  if (callee.type === "Identifier" && callee.name === "logError") return true
+  if (
+    callee.type === "MemberExpression" &&
+    !callee.computed &&
+    callee.object?.type === "Identifier" &&
+    callee.object.name === "console" &&
+    callee.property?.type === "Identifier" &&
+    (callee.property.name === "error" ||
+      callee.property.name === "warn" ||
+      callee.property.name === "info")
+  ) {
+    return true
+  }
+  return false
+}
+
+const SCOPE_BOUNDARIES = new Set([
+  "FunctionDeclaration",
+  "FunctionExpression",
+  "ArrowFunctionExpression",
+  "ClassDeclaration",
+  "ClassExpression",
+])
+
+const BODY_CONTAINERS = new Set([
+  "ForStatement",
+  "ForInStatement",
+  "ForOfStatement",
+  "WhileStatement",
+  "DoWhileStatement",
+  "LabeledStatement",
+  "WithStatement",
+  "CatchClause",
+])
+
+function childControlFlowNodes(
+  node: AstNode,
+): Array<AstNode | null | undefined> {
+  if (node.type === "ExpressionStatement") return [node.expression]
+  if (node.type === "AwaitExpression" || node.type === "ReturnStatement") {
+    return [node.argument]
+  }
+  if (node.type === "BlockStatement")
+    return Array.isArray(node.body) ? node.body : []
+  if (node.type === "IfStatement") {
+    return [
+      Array.isArray(node.consequent) ? undefined : node.consequent,
+      node.alternate,
+    ]
+  }
+  if (node.type === "SwitchStatement")
+    return Array.isArray(node.cases) ? node.cases : []
+  if (node.type === "SwitchCase")
+    return Array.isArray(node.consequent) ? node.consequent : []
+  if (node.type === "TryStatement") {
+    // Throws inside a nested try block are caught by its own handler; only
+    // inspect the nested handler and finalizer for outer-catch handling.
+    return [node.handler, node.finalizer]
+  }
+  if (BODY_CONTAINERS.has(node.type)) {
+    return [Array.isArray(node.body) ? undefined : node.body]
+  }
+  return []
+}
+
+function handlesErrorInAst(node: AstNode | null | undefined): boolean {
+  if (!node || SCOPE_BOUNDARIES.has(node.type)) return false
+  if (node.type === "ThrowStatement") return true
+  if (node.type === "CallExpression" && isLogCall(node)) return true
+  return childControlFlowNodes(node).some((child) => handlesErrorInAst(child))
+}
+
+function lineBounds(loc?: Loc): [number, number] | null {
+  const start = loc?.start?.line
+  const end = loc?.end?.line
+  if (start === undefined) return null
+  return [start, end ?? start]
+}
+
+function isIntentionalInRange(
+  comment: Comment,
+  startLine: number,
+  endLine: number,
+): boolean {
+  const bounds = lineBounds(comment.loc)
+  if (!bounds) return false
+  return (
+    bounds[0] >= startLine &&
+    bounds[1] <= endLine &&
+    INTENTIONAL.test(comment.value)
+  )
+}
+
+function catchHasIntentionalComment(context: Context, node: Node): boolean {
+  const bounds = lineBounds(node.loc)
+  const getComments = context.sourceCode?.getAllComments
+  if (!bounds || !getComments) return false
+  const comments = getComments.call(context.sourceCode)
+  return comments.some((c) => isIntentionalInRange(c, bounds[0], bounds[1]))
+}
+
 const noEmoji = {
   meta: {
     docs: { description: "Emoji are forbidden in code, comments, and copy." },
   },
   create(context: Context) {
     let reportedComments = false
+    const reportEmoji = (node: unknown) => {
+      context.report({
+        message:
+          "Emoji pollution: emoji are forbidden in code, comments, logs, and docs. See AGENTS.md.",
+        node,
+      })
+    }
     return {
       Literal(node: LiteralNode) {
         if (typeof node.value === "string" && EMOJI.test(node.value)) {
-          context.report({
-            message:
-              "Emoji pollution: emoji are forbidden in code, comments, logs, and docs. See AGENTS.md.",
-            node,
-          })
+          reportEmoji(node)
+        }
+      },
+      TemplateElement(node: TemplateElementNode) {
+        const text = node.value?.cooked ?? node.value?.raw ?? ""
+        if (EMOJI.test(text)) reportEmoji(node)
+      },
+      JSXText(node: LiteralNode) {
+        if (typeof node.value === "string" && EMOJI.test(node.value)) {
+          reportEmoji(node)
         }
       },
       Program() {
@@ -160,12 +297,9 @@ const noSilentCatch = {
   },
   create(context: Context) {
     return {
-      CatchClause(node: Node & { body?: Node }) {
-        const source = context.sourceCode?.getText?.(node) ?? ""
-        if (source === "") return
-        if (LOG_CALLS.test(source)) return
-        if (/INTENTIONAL:/.test(source)) return
-        if (/\bthrow\b/.test(source)) return
+      CatchClause(node: AstNode) {
+        if (handlesErrorInAst(node)) return
+        if (catchHasIntentionalComment(context, node)) return
         context.report({
           message:
             "Silent error swallowing: log with console.error/warn, rethrow, or annotate with `// INTENTIONAL: <reason>`. See AGENTS.md.",

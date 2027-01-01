@@ -4,6 +4,8 @@
  * domain. Supports `--affected [baseRef]` for pre-push checks.
  */
 
+import { statSync } from "node:fs"
+
 export type TestDomain = {
   readonly name: string
   readonly paths: readonly string[]
@@ -21,16 +23,30 @@ export const TEST_DOMAINS: readonly TestDomain[] = [
 const TEST_FILE_GLOB = new Bun.Glob("**/*.test.{ts,tsx}")
 const SCAN_ROOTS = ["packages", "apps", "scripts"] as const
 
+function isEnoent(err: unknown): boolean {
+  return (
+    typeof err === "object" &&
+    err !== null &&
+    "code" in err &&
+    (err as { code?: unknown }).code === "ENOENT"
+  )
+}
+
 export function findTestFiles(rootDir: string = process.cwd()): string[] {
   const files: string[] = []
   for (const root of SCAN_ROOTS) {
+    const dir = `${rootDir}/${root}`
     try {
-      for (const rel of TEST_FILE_GLOB.scanSync(`${rootDir}/${root}`)) {
-        files.push(`${root}/${rel}`.replaceAll("\\", "/"))
+      statSync(dir)
+    } catch (err: unknown) {
+      if (isEnoent(err)) {
+        console.warn(`skipping missing test scan root: ${root}`)
+        continue
       }
-    } catch {
-      // INTENTIONAL: optional workspace root may not exist in sparse fixtures
-      console.warn(`skipping missing test scan root: ${root}`)
+      throw err
+    }
+    for (const rel of TEST_FILE_GLOB.scanSync(dir)) {
+      files.push(`${root}/${rel}`.replaceAll("\\", "/"))
     }
   }
   return files.sort()
@@ -79,15 +95,16 @@ export function resolveAffectedDomains(
 
   const hit = new Set<string>()
   for (const rawFile of changedFiles) {
-    const file = rawFile.replaceAll("\\", "/").trim()
-    if (!file) continue
+    const file = rawFile.replaceAll("\\", "/")
+    if (file.length === 0) continue
 
     if (
       file.startsWith("types/") ||
       file.startsWith("packages/core/") ||
       file === "package.json" ||
       file === "tsconfig.json" ||
-      file === "bunfig.toml"
+      file === "bunfig.toml" ||
+      file === "bun.lock"
     ) {
       return domains
     }
@@ -141,7 +158,6 @@ const BUN_TEST_VALUE_FLAGS = new Set([
   "--rerun-each",
   "--max-concurrency",
   "--seed",
-  "--bail",
   "--preload",
   "--reporter",
   "--reporter-outfile",
@@ -174,7 +190,6 @@ type ParseState = {
 function consumeFlag(
   argv: readonly string[],
   index: number,
-  byName: ReadonlyMap<string, TestDomain>,
   state: ParseState,
 ): number {
   const arg = argv.at(index) ?? ""
@@ -185,10 +200,19 @@ function consumeFlag(
   if (arg === "--affected") {
     state.affected = true
     const next = argv.at(index + 1)
-    if (next && !next.startsWith("-") && !byName.has(next)) {
+    if (next !== undefined && !next.startsWith("-")) {
       state.affectedBase = next
       return index + 1
     }
+    return index
+  }
+  if (arg === "--bail") {
+    const next = argv.at(index + 1)
+    if (next !== undefined && /^[1-9]\d*$/.test(next)) {
+      state.passthrough.push(`--bail=${next}`)
+      return index + 1
+    }
+    state.passthrough.push("--bail")
     return index
   }
   state.passthrough.push(arg)
@@ -222,12 +246,12 @@ export function parseRunArgs(
       break
     }
     if (arg.startsWith("-")) {
-      i = consumeFlag(argv, i, byName, state)
+      i = consumeFlag(argv, i, state)
       continue
     }
     const domain = byName.get(arg)
     if (domain) {
-      state.picked.push(domain)
+      if (!state.picked.includes(domain)) state.picked.push(domain)
     } else {
       state.unknownDomain ??= arg
     }
@@ -251,26 +275,28 @@ export function computeConcurrency(
   return Math.min(domainCount, Math.max(2, Math.floor(cores / 2)))
 }
 
-async function getChangedFiles(baseRef: string | null): Promise<string[]> {
+export async function getChangedFiles(
+  baseRef: string | null,
+  cwd?: string,
+): Promise<string[] | null> {
   const ref = baseRef ?? "origin/main"
-  const proc = Bun.spawn(["git", "diff", "--name-only", `${ref}...HEAD`], {
-    stdout: "pipe",
-    stderr: "pipe",
-  })
-  const [stdout, exitCode] = await Promise.all([
+  const proc = Bun.spawn(
+    ["git", "diff", "--name-only", "-z", `${ref}...HEAD`],
+    { stdout: "pipe", stderr: "pipe", ...(cwd ? { cwd } : {}) },
+  )
+  const [stdout, stderr, exitCode] = await Promise.all([
     new Response(proc.stdout).text(),
+    new Response(proc.stderr).text(),
     proc.exited,
   ])
   if (exitCode !== 0) {
-    const fallback = Bun.spawn(["git", "diff", "--name-only", "HEAD~1..HEAD"], {
-      stdout: "pipe",
-      stderr: "pipe",
-    })
-    const fbOut = await new Response(fallback.stdout).text()
-    await fallback.exited
-    return fbOut.split(/\r?\n/).filter(Boolean)
+    const detail = stderr.trim() || `exit code ${exitCode}`
+    console.warn(
+      `git diff against "${ref}" failed (${detail}); running all test domains.`,
+    )
+    return null
   }
-  return stdout.split(/\r?\n/).filter(Boolean)
+  return stdout.split("\0").filter((p) => p.length > 0)
 }
 
 async function runDomain(
@@ -319,7 +345,7 @@ async function main(): Promise<void> {
   let selected = parsed.selected
   if (parsed.affected) {
     const changed = await getChangedFiles(parsed.affectedBase)
-    selected = resolveAffectedDomains(changed)
+    selected = changed === null ? TEST_DOMAINS : resolveAffectedDomains(changed)
     if (selected.length === 0) {
       console.log("No test domains affected by diff.")
       return

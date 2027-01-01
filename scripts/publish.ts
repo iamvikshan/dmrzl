@@ -148,7 +148,7 @@ async function gatherReleaseInfo(pkg: PackageConfig, suggested: string) {
   if (!tag) err("Tag is required")
 
   const tagPattern = new RegExp(
-    `^${pkg.name}-v\\d+\\.\\d+\\.\\d+(?:-(?:0|[1-9]\\d*|[A-Za-z-][0-9A-Za-z-]*)(?:\\.(?:0|[1-9]\\d*|[A-Za-z-][0-9A-Za-z-]*))*)?$`,
+    `^${pkg.name}-v\\d+\\.\\d+\\.\\d+(?:-(?:0|[1-9]\\d*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(?:\\.(?:0|[1-9]\\d*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?$`,
   )
   if (!tagPattern.test(tag))
     err(

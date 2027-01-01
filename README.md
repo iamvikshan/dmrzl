@@ -8,8 +8,8 @@
 
 ## tools
 
-each tool ships with its own `README.md` covering installation, configuration,
-and usage.
+only `nkrn` currently ships with a `README.md` covering installation,
+configuration, and usage.
 
 | tool    | pronounced | status      | summary                                                               | docs                                                   |
 | ------- | ---------- | ----------- | --------------------------------------------------------------------- | ------------------------------------------------------ |
@@ -27,7 +27,7 @@ see [`openwiki/tree.md`](./openwiki/tree.md) for the live tracked file tree.
 - `packages/rdnt` — `@dmrzl/rdnt` git sync
 - `packages/whspr` — `@dmrzl/whspr` R2 backup
 - `types/` — shared and per-package TypeScript declarations (`#types/*`)
-- `actions/` — GitHub Actions wrappers over precompiled binaries
+- `actions/` — GitHub Actions wrappers (planned)
 - `scripts/` — monorepo build, publish, test runner, tree generator, and oxlint
   plugin
 - `openwiki/` — living architecture wiki and generated directory tree

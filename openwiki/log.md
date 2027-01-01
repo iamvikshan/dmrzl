@@ -1,7 +1,7 @@
 ---
 type: Log
 title: dmrzl Change Log
-description: Reverse-chronological log of architectural and governance changes.
+description: reverse-chronological log of architectural and governance changes.
 tags: [log, decisions]
 ---
 
