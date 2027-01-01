@@ -102,12 +102,14 @@ describe("GitLabClient", () => {
         if (init?.method === "GET" && url.includes("/projects/")) {
           return Promise.resolve(new Response("Not Found", { status: 404 }))
         }
-        if (init?.method === "GET" && url.includes("/namespaces?")) {
+        if (init?.method === "GET" && url.includes("/namespaces/")) {
           return Promise.resolve(
             new Response(
-              JSON.stringify([
-                { id: 42, path: "iamvikshan", full_path: "iamvikshan" },
-              ]),
+              JSON.stringify({
+                id: 42,
+                path: "iamvikshan",
+                full_path: "iamvikshan",
+              }),
               { status: 200 },
             ),
           )

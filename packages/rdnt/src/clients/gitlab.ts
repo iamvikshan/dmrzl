@@ -166,22 +166,11 @@ export class GitLabClient implements SyncClient {
   }
 
   private async resolveNamespaceId(owner: string): Promise<number> {
-    const namespaces = await this.http.rest<GlNamespaceRest[]>(
+    const ns = await this.http.rest<GlNamespaceRest>(
       "GET",
-      `namespaces?search=${encodeURIComponent(owner)}`,
+      `namespaces/${encodeURIComponent(owner)}`,
     )
-    const target = owner.toLowerCase()
-    const match = namespaces.find(
-      (ns) =>
-        ns.full_path.toLowerCase() === target ||
-        ns.path.toLowerCase() === target,
-    )
-    if (!match) {
-      throw new Error(
-        `GitLab namespace "${owner}" not found; verify gitlab.owner and token permissions.`,
-      )
-    }
-    return match.id
+    return ns.id
   }
 
   async ensureProject(): Promise<number> {
@@ -311,6 +300,11 @@ export class GitLabClient implements SyncClient {
       "GET",
       `projects/${this.projectRef()}/repository/branches/${encodeURIComponent(name)}`,
     )
+    if (existing.protected) {
+      throw new Error(
+        `cannot update protected GitLab branch "${name}" via REST; use git push instead.`,
+      )
+    }
     const previousSha = existing.commit.id
     if (previousSha === sha) return
 
@@ -318,17 +312,17 @@ export class GitLabClient implements SyncClient {
     try {
       await this.createBranch(name, sha)
     } catch (error) {
-      // INTENTIONAL: best-effort rollback to previous branch SHA before rethrowing
       this.log.warning(
         `failed to recreate GitLab branch "${name}" at ${sha}; restoring ${previousSha}`,
       )
-      await this.createBranch(name, previousSha).catch(
-        (rollbackError: unknown) => {
-          this.log.error(
-            `rollback failed for GitLab branch "${name}": ${rollbackError instanceof Error ? rollbackError.message : String(rollbackError)}`,
-          )
-        },
-      )
+      try {
+        await this.createBranch(name, previousSha)
+      } catch (rollbackError) {
+        throw new Error(
+          `failed to update GitLab branch "${name}" to ${sha} and rollback to ${previousSha} also failed; restore via git push.`,
+          { cause: { error, rollbackError } },
+        )
+      }
       throw error
     }
   }
