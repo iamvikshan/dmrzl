@@ -6,7 +6,6 @@ on:
     paths:
       - "packages/nkrn/**"
       - "packages/core/**"
-      - "scripts/build.ts"
   workflow_dispatch:
     inputs:
       package:
@@ -86,7 +85,7 @@ jobs:
           else
             FILES="$(git diff --name-only "$BEFORE" "$AFTER")"
           fi
-          if printf '%s\n' "$FILES" | grep -qE '^(packages/(nkrn|core)/|scripts/build\.ts$)'; then
+          if printf '%s\n' "$FILES" | grep -qE '^packages/(nkrn|core)/'; then
             echo "package=nkrn" >> "$GITHUB_OUTPUT"
           else
             echo "package=" >> "$GITHUB_OUTPUT"
@@ -100,7 +99,7 @@ jobs:
           TAG_OVERRIDE: ${{ inputs.tag_override }}
           PACKAGE: ${{ inputs.package }}
         run: |
-          if [[ "$TAG_OVERRIDE" != *$'\n'* ]] && [[ "$TAG_OVERRIDE" =~ ^${PACKAGE}-v?[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]; then
+          if [[ "$TAG_OVERRIDE" != *$'\n'* ]] && [[ "$TAG_OVERRIDE" =~ ^${PACKAGE}-v?[0-9]+\.[0-9]+\.[0-9]+(-(0|[1-9][0-9]*|[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[A-Za-z-][0-9A-Za-z-]*))*)?$ ]]; then
             echo "new_tag=${TAG_OVERRIDE}" >> "$GITHUB_OUTPUT"
             echo "version=$(printf '%s\n' "$TAG_OVERRIDE" | sed "s/^${PACKAGE}-v\?//")" >> "$GITHUB_OUTPUT"
           else
@@ -120,7 +119,7 @@ jobs:
             exit 0
           fi
           COMMIT_MSG="$(git log -1 --pretty=%B)"
-          TAG="$(printf '%s\n' "$COMMIT_MSG" | grep -oE "\[release:\s*${PKG}-v?[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?\]" | head -1 | sed -E 's/\[release:\s*//; s/\]//')"
+          TAG="$(printf '%s\n' "$COMMIT_MSG" | grep -oE "\[release:\s*${PKG}-v?[0-9]+\.[0-9]+\.[0-9]+(-(0|[1-9][0-9]*|[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[A-Za-z-][0-9A-Za-z-]*))*)?\]" | head -1 | sed -E 's/\[release:\s*//; s/\]//')"
           if [ -n "$TAG" ]; then
             echo "new_tag=${TAG}" >> "$GITHUB_OUTPUT"
             echo "version=$(printf '%s\n' "$TAG" | sed "s/^${PKG}-v\?//")" >> "$GITHUB_OUTPUT"
@@ -141,7 +140,7 @@ jobs:
             exit 0
           fi
           BUMP="${BUMP_TYPE:-patch}"
-          LATEST="$(git tag -l "${PKG}-v*" --sort=-version:refname | head -1)"
+          LATEST="$(git tag -l "${PKG}-v*" --sort=-version:refname | grep -E "^${PKG}-v[0-9]+\.[0-9]+\.[0-9]+$" | head -1 || true)"
           if [ -z "$LATEST" ]; then
             echo "new_tag=${PKG}-v0.1.0" >> "$GITHUB_OUTPUT"
             echo "version=0.1.0" >> "$GITHUB_OUTPUT"
