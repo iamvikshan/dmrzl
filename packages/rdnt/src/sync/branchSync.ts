@@ -141,8 +141,9 @@ export async function syncBranches(
       includeProtected: options.config.protected,
       pattern: options.config.pattern,
     }),
+    // Always load target protection flags so protected target branches are skipped even when config.protected is false
     options.targetClient.fetchBranches({
-      includeProtected: options.config.protected,
+      includeProtected: true,
       pattern: options.config.pattern,
     }),
   ])
