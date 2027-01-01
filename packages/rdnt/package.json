@@ -1,13 +1,23 @@
 {
   "name": "@dmrzl/rdnt",
   "version": "0.0.1",
-  "private": true,
-  "description": "Git sync — cross-platform GitHub and GitLab mirror",
+  "description": "Git sync \u2014 cross-platform GitHub and GitLab mirror",
   "license": "LicenseRef-MITNC-1.1",
+  "bin": {
+    "rdnt": "./src/cli.ts"
+  },
   "main": "src/index.ts",
   "types": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./cli": "./src/cli.ts"
+  },
   "scripts": {
+    "build": "bun build src/cli.ts --target=node --outfile dist/index.js",
+    "build:all": "rm -rf dist && mkdir -p dist && bun run build && bun run build:bin",
+    "build:bin": "bun build src/cli.ts --compile --target=bun-linux-x64 --outfile dist/rdnt-linux-x64 && bun build src/cli.ts --compile --target=bun-linux-arm64 --outfile dist/rdnt-linux-arm64 && bun build src/cli.ts --compile --target=bun-darwin-x64 --outfile dist/rdnt-macos-x64 && bun build src/cli.ts --compile --target=bun-darwin-arm64 --outfile dist/rdnt-macos-arm64 && bun build src/cli.ts --compile --target=bun-windows-x64 --outfile dist/rdnt-windows-x64.exe",
     "check": "tsc --noEmit",
+    "start": "bun src/cli.ts",
     "test": "bun test"
   },
   "dependencies": {

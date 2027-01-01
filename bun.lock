@@ -20,6 +20,7 @@
       },
       "dependencies": {
         "@dmrzl/nkrn": "workspace:*",
+        "@dmrzl/rdnt": "workspace:*",
       },
       "devDependencies": {
         "bun-types": "^1.4.5",
@@ -57,6 +58,9 @@
     "packages/rdnt": {
       "name": "@dmrzl/rdnt",
       "version": "0.0.1",
+      "bin": {
+        "rdnt": "./src/cli.ts",
+      },
       "dependencies": {
         "markdown-it": "^15.3.0",
         "zod": "^4.6.7",

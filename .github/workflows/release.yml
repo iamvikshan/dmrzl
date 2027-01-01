@@ -6,6 +6,7 @@ on:
     paths:
       - "packages/nkrn/**"
       - "packages/core/**"
+      - "packages/rdnt/**"
   workflow_dispatch:
     inputs:
       package:
@@ -14,6 +15,7 @@ on:
         type: choice
         options:
           - nkrn
+          - rdnt
       tag_override:
         description:
           "Override auto-tag (e.g., nkrn-v1.0.4) — leave empty for
@@ -87,6 +89,8 @@ jobs:
           fi
           if printf '%s\n' "$FILES" | grep -qE '^packages/(nkrn|core)/'; then
             echo "package=nkrn" >> "$GITHUB_OUTPUT"
+          elif printf '%s\n' "$FILES" | grep -qE '^packages/rdnt/'; then
+            echo "package=rdnt" >> "$GITHUB_OUTPUT"
           else
             echo "package=" >> "$GITHUB_OUTPUT"
           fi
@@ -296,7 +300,11 @@ jobs:
           OUT_DIR="packages/${PKG}/dist/archives"
           BIN_NAME="${PKG}-${LABEL}${EXT}"
           mkdir -p "$OUT_DIR"
-          bun build --compile --aot "packages/${PKG}/src/index.ts" --outfile "${OUT_DIR}/${BIN_NAME}"
+          ENTRY="packages/${PKG}/src/index.ts"
+          if [ -f "packages/${PKG}/src/cli.ts" ]; then
+            ENTRY="packages/${PKG}/src/cli.ts"
+          fi
+          bun build --compile --aot "$ENTRY" --outfile "${OUT_DIR}/${BIN_NAME}"
           cp LICENSE "${OUT_DIR}/LICENSE"
           cd "$OUT_DIR"
           if [ "$ARCHIVE" = "zip" ]; then
@@ -342,7 +350,11 @@ jobs:
           set -euo pipefail
           OUT="packages/${PKG}/dist/index.js"
           mkdir -p "packages/${PKG}/dist"
-          bun build "packages/${PKG}/src/index.ts" --target=bun --outfile "$OUT"
+          ENTRY="packages/${PKG}/src/index.ts"
+          if [ -f "packages/${PKG}/src/cli.ts" ]; then
+            ENTRY="packages/${PKG}/src/cli.ts"
+          fi
+          bun build "$ENTRY" --target=bun --outfile "$OUT"
           {
             printf '#!/usr/bin/env bun\n/*\n'
             cat LICENSE

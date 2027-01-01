@@ -26,9 +26,9 @@ describe("dmrzl CLI dispatcher", () => {
     expect(proc.exitCode).toBe(1)
   })
 
-  test("rdnt stub prints not yet implemented", () => {
-    const proc = Bun.spawnSync(["bun", CLI_PATH, "rdnt"])
-    expect(proc.stderr.toString()).toContain("not yet implemented")
-    expect(proc.exitCode).toBe(1)
+  test("rdnt dispatches to @dmrzl/rdnt CLI", () => {
+    const proc = Bun.spawnSync(["bun", CLI_PATH, "rdnt", "--help"])
+    expect(proc.exitCode).toBe(0)
+    expect(proc.stdout.toString()).toContain("rdnt — cross-platform")
   })
 })
