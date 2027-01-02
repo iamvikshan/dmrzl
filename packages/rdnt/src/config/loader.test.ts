@@ -7,6 +7,7 @@ import { loadConfig, parseYamlConfig } from "./loader"
 import type { ScopedLogger } from "./logger"
 import {
   BOT_BRANCH_DEFAULTS,
+  ConfigSchema,
   getDefaultConfig,
   matchBranchPattern,
 } from "./schema"
@@ -320,5 +321,26 @@ gitlab:
         logger,
       }),
     ).toThrow("missing GitHub token")
+  })
+
+  it("inherits BOT_BRANCH_DEFAULTS when botBranches omits patterns", () => {
+    const parsed = ConfigSchema.parse({
+      github: {
+        enabled: true,
+        sync: {
+          ...getDefaultConfig().github.sync,
+          branches: {
+            enabled: true,
+            protected: true,
+            pattern: "*",
+            botBranches: { strategy: "skip" },
+          },
+        },
+      },
+      gitlab: { enabled: false },
+    })
+    expect(parsed.github.sync?.branches.botBranches?.patterns).toContain(
+      "renovate/*",
+    )
   })
 })

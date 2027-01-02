@@ -114,7 +114,7 @@ export const BotBranchConfigSchema = z.object({
           message: "invalid branch pattern regex",
         }),
     )
-    .default([]),
+    .default([...BOT_BRANCH_DEFAULTS]),
 })
 
 export const BranchConfigSchema = z.object({
