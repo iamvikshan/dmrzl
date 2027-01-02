@@ -381,7 +381,10 @@ jobs:
           rm -f "${OUT}.body" "${OUT}.rest"
           test "$(head -n 1 "$OUT")" = "#!/usr/bin/env bun"
           test "$(grep -c '^#!' "$OUT")" -eq 1
-          bun "$OUT" --help >/dev/null
+          bun -e 'new Bun.Transpiler({ loader: "js" }).transformSync(await Bun.file(process.argv[1]).text())' "$OUT"
+          if [ -f "packages/${PKG}/src/cli.ts" ]; then
+            bun "$OUT" --help >/dev/null
+          fi
 
       - name: Download compiled binary archives
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
