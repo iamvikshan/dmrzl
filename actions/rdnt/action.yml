@@ -1,6 +1,6 @@
 name: rdnt
 description:
-  Sync repository state between GitHub and GitLab using @dmrzl/rdnt from source
+  sync repository state between GitHub and GitLab using @dmrzl/rdnt from source
 
 inputs:
   GH_TOKEN:

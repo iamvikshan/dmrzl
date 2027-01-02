@@ -14,7 +14,11 @@ items deferred during the `iamvikshan/gitsync` (`v2.0.2`) port into
 - `historySync.strategy: "merge-timelines"`: full merge-commit timeline
   reconciliation is not yet implemented; divergent branches are fail-safe
   skipped with a warning.
-- docs and renovate sha pins: `gitsync` will update its readme/docs example on
-  its next release (no need to complicate commit pins unless trivial), and
-  renovate should detect and update pinned sha versions in docs. scope this when
+- package declaration emit: `@dmrzl/rdnt` is currently consumed only as an
+  internal workspace package and bundled CLI/binary (type-only `#types/rdnt`
+  imports erase cleanly). before publishing `@dmrzl/rdnt` for external TS
+  library consumers, emit `.d.ts` declarations and resolve `#types/rdnt` without
+  relying on the monorepo root alias.
+- docs and renovate SHA pins: track updated usage/action docs in `dmrzl` and
+  configure renovate to detect and update pinned SHA versions in docs when
   writing the full docs later.

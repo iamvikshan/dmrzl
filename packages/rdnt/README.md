@@ -1,6 +1,6 @@
 # @dmrzl/rdnt
 
-bun-native, graphql-first github and gitlab mirror engine.
+Bun-native, GraphQL-first GitHub and GitLab mirror engine.
 
 ## usage
 
@@ -8,7 +8,7 @@ bun-native, graphql-first github and gitlab mirror engine.
 bun packages/rdnt/src/cli.ts <command> [options]
 ```
 
-or via the unified cli:
+or via the unified CLI:
 
 ```sh
 dmrzl rdnt <command> [options]
@@ -16,7 +16,7 @@ dmrzl rdnt <command> [options]
 
 ### commands
 
-- `sync` — mirror repository state between github and gitlab.
+- `sync` — mirror repository state between GitHub and GitLab.
 - `diff` / `status` — preview changes without mutating the target
   (`sync --dry-run`).
 - `check` — validate config file and required environment tokens.
@@ -31,9 +31,9 @@ dmrzl rdnt <command> [options]
 
 ### environment variables
 
-- `GH_TOKEN` (or `GITHUB_TOKEN`) — github personal access token.
-- `GITLAB_TOKEN` (or `GL_TOKEN`) — gitlab personal access token.
-- `GITLAB_HOST` — optional self-hosted gitlab base url.
+- `GH_TOKEN` (or `GITHUB_TOKEN`) — GitHub personal access token.
+- `GITLAB_TOKEN` (or `GL_TOKEN`) — GitLab personal access token.
+- `GITLAB_HOST` — optional self-hosted GitLab base URL.
 - `GITHUB_REPOSITORY` — fallback `owner/repo` slug.
 - `CONFIG_PATH` — fallback config file path.
 - `SYNC_DIRECTION` — fallback sync direction.
@@ -55,7 +55,7 @@ gitlab:
 
 ## composite action
 
-run directly from source in github actions:
+run directly from source in GitHub Actions:
 
 ```yaml
 - uses: ./actions/rdnt
