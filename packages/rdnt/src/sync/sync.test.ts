@@ -72,8 +72,16 @@ function makeClient(
       )
       return Promise.resolve()
     },
-    downloadReleaseAsset: () => Promise.resolve(new Uint8Array()),
-    uploadReleaseAsset: () => Promise.resolve(),
+    downloadReleaseAsset: (asset) => {
+      log.push(`asset:download:${asset.name}`)
+      return Promise.resolve(new Uint8Array([1, 2, 3]))
+    },
+    uploadReleaseAsset: (releaseId, asset, content) => {
+      log.push(
+        `asset:upload:${releaseId}:${asset.name}:${content ? content.length : "link"}`,
+      )
+      return Promise.resolve()
+    },
     fetchIssues: () => Promise.resolve(data.issues ?? []),
     createIssue: (issue) => {
       log.push(`issue:create:${issue.title}:${issue.body}`)
@@ -450,5 +458,159 @@ describe("sync steps", () => {
     expect(await resolve()).toBe("deadbeef")
     expect(await resolve()).toBe("deadbeef")
     expect(calls).toBe(2)
+  })
+
+  it("applies latestReleaseStrategy only to the newest eligible release and syncs release assets", async () => {
+    const defaults = getDefaultConfig().github.sync
+    if (!defaults) throw new Error("missing default sync config")
+
+    const glLog: string[] = []
+    const ghSourceLog: string[] = []
+    const toGitLab = await syncReleases(
+      makeClient(
+        "github",
+        {
+          releases: [
+            {
+              id: "1",
+              tag: "v1.0.0",
+              name: "Old",
+              body: "old",
+              draft: false,
+              prerelease: false,
+              createdAt: "2026-01-01T00:00:00Z",
+              publishedAt: "2026-01-01T00:00:00Z",
+              commitSha: "missing-old",
+              assets: [],
+            },
+            {
+              id: "2",
+              tag: "v2.0.0",
+              name: "Latest",
+              body: "new",
+              draft: false,
+              prerelease: false,
+              createdAt: "2026-02-01T00:00:00Z",
+              publishedAt: "2026-02-01T00:00:00Z",
+              commitSha: "missing-latest",
+              assets: [
+                {
+                  name: "rdnt-linux-x64",
+                  url: "https://github.com/iamvikshan/dmrzl/releases/download/v2.0.0/rdnt-linux-x64",
+                  size: 128,
+                  contentType: "application/octet-stream",
+                },
+              ],
+            },
+            {
+              id: "3",
+              tag: "v3.0.0-draft",
+              name: "Draft",
+              body: "wip",
+              draft: true,
+              prerelease: false,
+              createdAt: "2026-03-01T00:00:00Z",
+              publishedAt: null,
+              commitSha: "missing-draft",
+              assets: [],
+            },
+          ],
+        },
+        ghSourceLog,
+      ),
+      makeClient(
+        "gitlab",
+        {
+          releases: [],
+          commitExists: false,
+          defaultBranch: "main",
+          branches: [{ name: "main", sha: "headsha", protected: true }],
+        },
+        glLog,
+      ),
+      {
+        ...defaults.releases,
+        enabled: true,
+        skipDrafts: true,
+        divergentCommitStrategy: "skip",
+        latestReleaseStrategy: "point-to-latest",
+        includeAssets: true,
+      },
+    )
+    expect(toGitLab.created).toBe(1)
+    expect(toGitLab.skipped).toBe(2)
+    expect(ghSourceLog).toEqual([])
+    expect(glLog).toEqual([
+      "release:create:v2.0.0@headsha",
+      "asset:upload:2:rdnt-linux-x64:link",
+    ])
+
+    const srcLog: string[] = []
+    const ghLog: string[] = []
+    const backfill = await syncReleases(
+      makeClient(
+        "gitlab",
+        {
+          releases: [
+            {
+              id: "v2.0.0",
+              tag: "v2.0.0",
+              name: "Latest",
+              body: "new",
+              draft: false,
+              prerelease: false,
+              createdAt: "2026-02-01T00:00:00Z",
+              publishedAt: "2026-02-01T00:00:00Z",
+              assets: [
+                {
+                  name: "existing.bin",
+                  url: "https://gitlab.com/a/b/existing.bin",
+                  size: 10,
+                  contentType: "application/octet-stream",
+                },
+                {
+                  name: "missing.bin",
+                  url: "https://gitlab.com/a/b/missing.bin",
+                  size: 3,
+                  contentType: "application/octet-stream",
+                },
+              ],
+            },
+          ],
+        },
+        srcLog,
+      ),
+      makeClient(
+        "github",
+        {
+          releases: [
+            {
+              id: "99",
+              tag: "v2.0.0",
+              name: "Latest",
+              body: "new",
+              draft: false,
+              prerelease: false,
+              createdAt: "2026-02-01T00:00:00Z",
+              publishedAt: "2026-02-01T00:00:00Z",
+              assets: [
+                {
+                  name: "existing.bin",
+                  url: "https://github.com/a/b/existing.bin",
+                  size: 10,
+                  contentType: "application/octet-stream",
+                },
+              ],
+            },
+          ],
+        },
+        ghLog,
+      ),
+      { ...defaults.releases, enabled: true, includeAssets: true },
+    )
+    expect(backfill.updated).toBe(1)
+    expect(backfill.skipped).toBe(0)
+    expect(srcLog).toEqual(["asset:download:missing.bin"])
+    expect(ghLog).toEqual(["asset:upload:99:missing.bin:3"])
   })
 })

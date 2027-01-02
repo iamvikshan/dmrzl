@@ -331,9 +331,6 @@ function warnDeferredConfig(
   log: ScopedLogger,
 ): void {
   const deferred: string[] = []
-  if (config.releases.enabled && config.releases.includeAssets) {
-    deferred.push("releases.includeAssets")
-  }
   if (config.pullRequests.enabled && config.pullRequests.autoMerge) {
     deferred.push("pullRequests.autoMerge")
   }
