@@ -77,6 +77,41 @@ gitlab:
   enabled: true
 `
 
+function firstNonEmpty(
+  ...values: Array<string | undefined>
+): string | undefined {
+  for (const value of values) {
+    const trimmed = value?.trim()
+    if (trimmed) return trimmed
+  }
+  return undefined
+}
+
+function resolveConfigPath(
+  args: ParsedArgs,
+  env: Record<string, string | undefined>,
+): { path: string; explicit: boolean } {
+  const explicit = firstNonEmpty(
+    args.configPath,
+    env.CONFIG_PATH,
+    env.INPUT_CONFIG_PATH,
+  )
+  return explicit
+    ? { path: explicit, explicit: true }
+    : { path: ".github/sync-config.yml", explicit: false }
+}
+
+function requireExplicitConfigIfSet(
+  args: ParsedArgs,
+  env: Record<string, string | undefined>,
+): string {
+  const resolved = resolveConfigPath(args, env)
+  if (resolved.explicit && !existsSync(resolved.path)) {
+    throw new Error(`config file not found: ${resolved.path}`)
+  }
+  return resolved.path
+}
+
 function parseDirection(value: string | undefined): SyncDirection | undefined {
   if (!value) return undefined
   const normalized = value.trim().toLowerCase() as SyncDirection
@@ -210,10 +245,17 @@ function resolveDirections(
   requested: SyncDirection | undefined,
   env: Record<string, string | undefined>,
 ): Array<"github-to-gitlab" | "gitlab-to-github"> {
-  const raw =
-    requested ??
-    parseDirection(env.SYNC_DIRECTION ?? env.INPUT_SYNC_DIRECTION) ??
-    "github-to-gitlab"
+  const envDirection = firstNonEmpty(
+    env.SYNC_DIRECTION,
+    env.INPUT_SYNC_DIRECTION,
+  )
+  const parsedEnvDirection = parseDirection(envDirection)
+  if (!requested && envDirection && !parsedEnvDirection) {
+    throw new Error(
+      `invalid direction "${envDirection}"; expected github-to-gitlab, gitlab-to-github, or both`,
+    )
+  }
+  const raw = requested ?? parsedEnvDirection ?? "github-to-gitlab"
   if (raw === "both") return ["github-to-gitlab", "gitlab-to-github"]
   return [raw]
 }
@@ -226,6 +268,7 @@ function requireSyncConfig(config: RdntConfig): {
   glOwner: string
   glRepo: string
   glHost: string
+  glProjectId?: number | undefined
   ghSync: SyncConfig
   glSync: SyncConfig
 } {
@@ -256,6 +299,9 @@ function requireSyncConfig(config: RdntConfig): {
     glOwner,
     glRepo,
     glHost: formatGitLabHost(config.gitlab.host),
+    ...(typeof config.gitlab.projectId === "number"
+      ? { glProjectId: config.gitlab.projectId }
+      : {}),
     ghSync: config.github.sync,
     glSync: config.gitlab.sync,
   }
@@ -362,11 +408,8 @@ async function runSyncCommand(
   log: ScopedLogger,
 ): Promise<number> {
   const dryRun = isDryRunMode(args, env)
-  const config = loadConfig({
-    ...(args.configPath ? { configPath: args.configPath } : {}),
-    env,
-    logger: log,
-  })
+  const configPath = requireExplicitConfigIfSet(args, env)
+  const config = loadConfig({ configPath, env, logger: log })
   const resolved = requireSyncConfig(config)
   const directions = resolveDirections(args.direction, env)
   const github = new GitHubClient({
@@ -378,6 +421,9 @@ async function runSyncCommand(
     token: resolved.glToken,
     host: resolved.glHost,
     repo: { owner: resolved.glOwner, repo: resolved.glRepo },
+    ...(resolved.glProjectId !== undefined
+      ? { projectId: resolved.glProjectId }
+      : {}),
     logger: log,
   })
 
@@ -416,19 +462,20 @@ function runCheckCommand(
   env: Record<string, string | undefined>,
   log: ScopedLogger,
 ): number {
-  const config = loadConfig({
-    ...(args.configPath ? { configPath: args.configPath } : {}),
-    env,
-    logger: log,
-  })
+  const configPath = requireExplicitConfigIfSet(args, env)
+  const config = loadConfig({ configPath, env, logger: log })
   log.info(
     `config valid: github=${config.github.enabled} gitlab=${config.gitlab.enabled}`,
   )
   return 0
 }
 
-function runInitCommand(args: ParsedArgs, log: ScopedLogger): number {
-  const targetPath = args.configPath ?? ".github/sync-config.yml"
+function runInitCommand(
+  args: ParsedArgs,
+  env: Record<string, string | undefined>,
+  log: ScopedLogger,
+): number {
+  const targetPath = resolveConfigPath(args, env).path
   if (existsSync(targetPath) && !args.force) {
     console.error(
       `rdnt init: ${targetPath} already exists (pass --force to overwrite)`,
@@ -451,12 +498,16 @@ export async function runCli(
     console.error("run 'rdnt --help' for usage.")
     return 1
   }
-  if (args.help || !args.command) {
+  if (args.help) {
     console.log(HELP_TEXT)
     return 0
   }
   if (args.version) {
     console.log(pkg.version)
+    return 0
+  }
+  if (!args.command) {
+    console.log(HELP_TEXT)
     return 0
   }
 
@@ -470,7 +521,7 @@ export async function runCli(
       case "check":
         return runCheckCommand(args, env, log)
       case "init":
-        return runInitCommand(args, log)
+        return runInitCommand(args, env, log)
       default:
         console.error(`rdnt: unknown command "${args.command}"`)
         console.error("run 'rdnt --help' for usage.")
