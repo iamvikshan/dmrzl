@@ -465,5 +465,11 @@ describe("HttpClient", () => {
       "application/octet-stream",
     )
     expect(seenAuth).toEqual(["Bearer tok", null, "Bearer tok"])
+
+    const oversized = await client
+      .downloadBinary("https://cdn.example.net/blob/1", {}, 2)
+      .catch((error: unknown) => error)
+    expect(oversized).toBeInstanceOf(ApiError)
+    expect((oversized as ApiError).status).toBe(413)
   })
 })

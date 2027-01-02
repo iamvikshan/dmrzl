@@ -4,6 +4,7 @@ import { assertSafeEndpointUrl } from "../config/git"
 
 const MAX_REDIRECT_HOPS = 3
 const DEFAULT_MAX_PAGES = 1000
+const DEFAULT_MAX_ASSET_BYTES = 100 * 1024 * 1024
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308])
 const BODY_HEADERS = [
   "content-encoding",
@@ -74,6 +75,71 @@ export type PaginateOptions = {
 }
 
 type GraphQLResponse<T> = { data?: T; errors?: Array<{ message?: string }> }
+
+async function readResponseBytesWithLimit(
+  response: Response,
+  currentUrl: string,
+  maxBytes: number,
+): Promise<Uint8Array> {
+  const declared = Number(response.headers.get("content-length") ?? "0")
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    await response.body?.cancel()
+    throw new ApiError(
+      `Asset at ${currentUrl} (${declared} bytes) exceeds ${maxBytes}-byte safety limit.`,
+      413,
+      currentUrl,
+    )
+  }
+  if (!response.body) {
+    const bytes = new Uint8Array(await response.arrayBuffer())
+    if (bytes.byteLength > maxBytes) {
+      throw new ApiError(
+        `Asset at ${currentUrl} (${bytes.byteLength} bytes) exceeds ${maxBytes}-byte safety limit.`,
+        413,
+        currentUrl,
+      )
+    }
+    return bytes
+  }
+  const reader =
+    response.body.getReader() as ReadableStreamDefaultReader<Uint8Array>
+  const chunks: Uint8Array[] = []
+  let total = 0
+  for (;;) {
+    const step = await reader.read()
+    if (step.done) break
+    const chunk = step.value
+    total += chunk.byteLength
+    if (total > maxBytes) {
+      await reader.cancel()
+      throw new ApiError(
+        `Asset at ${currentUrl} exceeded ${maxBytes}-byte safety limit while streaming.`,
+        413,
+        currentUrl,
+      )
+    }
+    chunks.push(chunk)
+  }
+  const out = new Uint8Array(total)
+  let offset = 0
+  for (const chunk of chunks) {
+    out.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return out
+}
+
+function stripAuthHeaders(
+  headers: Headers,
+  clientHeaders: Record<string, string>,
+): void {
+  headers.delete("authorization")
+  headers.delete("private-token")
+  headers.delete("cookie")
+  for (const key of Object.keys(clientHeaders)) {
+    headers.delete(key)
+  }
+}
 
 export class HttpClient {
   private readonly baseUrl: string
@@ -361,6 +427,7 @@ export class HttpClient {
   async downloadBinary(
     url: string,
     extraHeaders: Record<string, string> = {},
+    maxBytes = DEFAULT_MAX_ASSET_BYTES,
   ): Promise<Uint8Array> {
     const safeInitial = assertSafeEndpointUrl(url)
     const baseOrigin = new URL(this.baseUrl).origin
@@ -388,7 +455,7 @@ export class HttpClient {
             currentUrl,
           )
         }
-        return new Uint8Array(await response.arrayBuffer())
+        return readResponseBytesWithLimit(response, currentUrl, maxBytes)
       }
 
       await response.body?.cancel()
@@ -411,12 +478,7 @@ export class HttpClient {
       const nextUrl = new URL(location, currentUrl)
       assertSafeEndpointUrl(nextUrl.toString())
       if (nextUrl.origin !== currentOrigin) {
-        headers.delete("authorization")
-        headers.delete("private-token")
-        headers.delete("cookie")
-        for (const key of Object.keys(this.headers)) {
-          headers.delete(key)
-        }
+        stripAuthHeaders(headers, this.headers)
       }
       currentUrl = nextUrl.toString()
       currentOrigin = nextUrl.origin

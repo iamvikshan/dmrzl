@@ -24,6 +24,7 @@ export type GitHubClientOptions = {
   token: string
   repo: Repository
   apiBaseUrl?: string
+  uploadsBaseUrl?: string
   graphqlUrl?: string
   fetchFn?: FetchLike
   logger?: ScopedLogger
@@ -163,7 +164,11 @@ export class GitHubClient implements SyncClient {
     const apiBaseUrl = options.apiBaseUrl ?? "https://api.github.com"
     this.repo = options.repo
     this.log = options.logger ?? createLogger("github")
-    this.uploadsBaseUrl = deriveUploadsBaseUrl(apiBaseUrl)
+    this.uploadsBaseUrl = options.uploadsBaseUrl
+      ? assertSafeEndpointUrl(options.uploadsBaseUrl)
+          .toString()
+          .replace(/\/+$/, "")
+      : deriveUploadsBaseUrl(apiBaseUrl)
     this.http = new HttpClient({
       baseUrl: apiBaseUrl,
       graphqlUrl: options.graphqlUrl ?? "https://api.github.com/graphql",
