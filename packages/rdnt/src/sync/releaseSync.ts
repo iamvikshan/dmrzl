@@ -1,13 +1,17 @@
-/** Release mirroring with fail-closed draft filtering. */
+/**
+ * Release mirroring with fail-closed draft filtering, asset sync, and
+ * latest-release strategy.
+ */
 
-import type { Release, ReleaseConfig, SyncClient } from "#types/rdnt"
+import type {
+  Release,
+  ReleaseAsset,
+  ReleaseConfig,
+  SyncClient,
+} from "#types/rdnt"
 
 import type { ScopedLogger } from "../config/logger"
-import {
-  DEFAULT_LATEST_RELEASE_STRATEGY,
-  matchBranchPattern,
-  validateBranchPattern,
-} from "../config/schema"
+import { matchBranchPattern, validateBranchPattern } from "../config/schema"
 import { createTargetCommitResolver } from "./commitResolution"
 import { emptyStepResult, type SyncStepResult } from "./types"
 
@@ -15,6 +19,26 @@ function shouldSkipRelease(release: Release, config: ReleaseConfig): boolean {
   if (config.skipDrafts && release.draft) return true
   if (config.skipPreReleases && release.prerelease) return true
   return !matchBranchPattern(release.tag, config.pattern)
+}
+
+function releaseTimestamp(release: Release): number {
+  const created = Date.parse(release.createdAt)
+  if (!Number.isNaN(created)) return created
+  const published = release.publishedAt ? Date.parse(release.publishedAt) : NaN
+  return Number.isNaN(published) ? 0 : published
+}
+
+function findLatestRelease(releases: Release[]): Release | undefined {
+  let latest: Release | undefined
+  let latestTs = -Infinity
+  for (const release of releases) {
+    const ts = releaseTimestamp(release)
+    if (ts > latestTs) {
+      latest = release
+      latestTs = ts
+    }
+  }
+  return latest
 }
 
 function recordError(
@@ -28,10 +52,44 @@ function recordError(
   result.errors.push(`${label}: ${message}`)
 }
 
+async function syncReleaseAssets(
+  source: SyncClient,
+  target: SyncClient,
+  releaseId: string,
+  releaseTag: string,
+  assets: ReleaseAsset[],
+  result: SyncStepResult,
+  options: { logger?: ScopedLogger },
+): Promise<number> {
+  let uploaded = 0
+  for (const asset of assets) {
+    try {
+      if (target.platform === "github") {
+        const content = await source.downloadReleaseAsset(asset)
+        await target.uploadReleaseAsset(releaseId, asset, content)
+      } else {
+        await target.uploadReleaseAsset(releaseId, asset)
+      }
+      uploaded += 1
+    } catch (error) {
+      // INTENTIONAL: isolate per-asset failures so remaining assets and releases still sync
+      recordError(
+        result,
+        `release "${releaseTag}" asset "${asset.name}"`,
+        error,
+        options.logger,
+      )
+    }
+  }
+  return uploaded
+}
+
 async function syncExistingRelease(
+  source: SyncClient,
   target: SyncClient,
   release: Release,
   existing: Release,
+  config: ReleaseConfig,
   result: SyncStepResult,
   options: { dryRun?: boolean; logger?: ScopedLogger },
 ): Promise<void> {
@@ -41,7 +99,12 @@ async function syncExistingRelease(
     target.platform !== "github" ||
     (existing.draft === release.draft &&
       existing.prerelease === release.prerelease)
-  if (metadataUnchanged && stateUnchanged) {
+  const existingAssetNames = new Set(existing.assets.map((a) => a.name))
+  const missingAssets = config.includeAssets
+    ? release.assets.filter((a) => !existingAssetNames.has(a.name))
+    : []
+
+  if (metadataUnchanged && stateUnchanged && missingAssets.length === 0) {
     result.skipped += 1
     return
   }
@@ -49,26 +112,46 @@ async function syncExistingRelease(
     result.updated += 1
     return
   }
-  try {
-    await target.updateRelease({ ...release, id: existing.id })
-    result.updated += 1
-  } catch (error) {
-    // INTENTIONAL: logged via scoped logger and recorded in result.errors
-    recordError(result, `release "${release.tag}"`, error, options.logger)
+
+  let changed = false
+  if (!metadataUnchanged || !stateUnchanged) {
+    try {
+      await target.updateRelease({ ...release, id: existing.id })
+      changed = true
+    } catch (error) {
+      // INTENTIONAL: logged via scoped logger and recorded in result.errors
+      recordError(result, `release "${release.tag}"`, error, options.logger)
+    }
   }
+
+  if (missingAssets.length > 0) {
+    const uploaded = await syncReleaseAssets(
+      source,
+      target,
+      existing.id,
+      release.tag,
+      missingAssets,
+      result,
+      options,
+    )
+    if (uploaded > 0) changed = true
+  }
+
+  if (changed) result.updated += 1
 }
 
 async function resolveReleaseCommit(
   release: Release,
   target: SyncClient,
   config: ReleaseConfig,
+  isLatest: boolean,
   resolveLatestCommit: () => Promise<string | null>,
   logger?: ScopedLogger,
 ): Promise<{ proceed: true; commitSha?: string } | { proceed: false }> {
-  if (
-    config.divergentCommitStrategy === "create-anyway" ||
-    !release.commitSha
-  ) {
+  const strategy = isLatest
+    ? config.latestReleaseStrategy
+    : config.divergentCommitStrategy
+  if (strategy === "create-anyway" || !release.commitSha) {
     return release.commitSha
       ? { proceed: true, commitSha: release.commitSha }
       : { proceed: true }
@@ -76,7 +159,7 @@ async function resolveReleaseCommit(
   const existsOnTarget = await target.commitExists(release.commitSha)
   if (existsOnTarget) return { proceed: true, commitSha: release.commitSha }
 
-  if (config.divergentCommitStrategy === "skip") {
+  if (strategy === "skip") {
     logger?.warning(
       `skipping release "${release.tag}": commit ${release.commitSha} not found on target`,
     )
@@ -89,9 +172,11 @@ async function resolveReleaseCommit(
 }
 
 async function syncNewRelease(
+  source: SyncClient,
   target: SyncClient,
   release: Release,
   config: ReleaseConfig,
+  isLatest: boolean,
   resolveLatestCommit: () => Promise<string | null>,
   result: SyncStepResult,
   options: { dryRun?: boolean; logger?: ScopedLogger },
@@ -101,6 +186,7 @@ async function syncNewRelease(
       release,
       target,
       config,
+      isLatest,
       resolveLatestCommit,
       options.logger,
     )
@@ -115,8 +201,19 @@ async function syncNewRelease(
     const payload: Release = resolved.commitSha
       ? { ...release, commitSha: resolved.commitSha }
       : release
-    await target.createRelease(payload)
+    const created = await target.createRelease(payload)
     result.created += 1
+    if (config.includeAssets && release.assets.length > 0) {
+      await syncReleaseAssets(
+        source,
+        target,
+        created.id,
+        release.tag,
+        release.assets,
+        result,
+        options,
+      )
+    }
   } catch (error) {
     // INTENTIONAL: logged via scoped logger and recorded in result.errors
     recordError(result, `release "${release.tag}"`, error, options.logger)
@@ -140,12 +237,6 @@ export async function syncReleases(
     return result
   }
 
-  if (config.latestReleaseStrategy !== DEFAULT_LATEST_RELEASE_STRATEGY) {
-    options.logger?.warning(
-      `releases.latestReleaseStrategy="${config.latestReleaseStrategy}" is not implemented yet; deferred to PR 4`,
-    )
-  }
-
   const [sourceReleases, targetReleases] = await Promise.all([
     source.fetchReleases(),
     target.fetchReleases(),
@@ -155,19 +246,35 @@ export async function syncReleases(
   )
   const resolveLatestCommit = createTargetCommitResolver(target, options.logger)
 
+  const eligible: Release[] = []
   for (const release of sourceReleases) {
     if (shouldSkipRelease(release, config)) {
       result.skipped += 1
-      continue
+    } else {
+      eligible.push(release)
     }
+  }
+  const latestRelease = findLatestRelease(eligible)
+
+  for (const release of eligible) {
     const existing = targetByTag.get(release.tag)
     if (existing) {
-      await syncExistingRelease(target, release, existing, result, options)
+      await syncExistingRelease(
+        source,
+        target,
+        release,
+        existing,
+        config,
+        result,
+        options,
+      )
     } else {
       await syncNewRelease(
+        source,
         target,
         release,
         config,
+        release === latestRelease,
         resolveLatestCommit,
         result,
         options,

@@ -388,4 +388,36 @@ describe("GitHubClient", () => {
     expect(err).toBeInstanceOf(Error)
     expect((err as Error).message).toContain("pull request #12 was created")
   })
+
+  it("uploads release assets to uploads.github.com with raw binary content", async () => {
+    const requests: Array<{ url: string; contentType: string | null }> = []
+    const client = new GitHubClient({
+      token: "ghp_test",
+      repo: { owner: "iamvikshan", repo: "dmrzl" },
+      fetchFn: (input, init) => {
+        const url = typeof input === "string" ? input : input.toString()
+        const headers = new Headers(init?.headers)
+        requests.push({ url, contentType: headers.get("content-type") })
+        return Promise.resolve(new Response("{}", { status: 201 }))
+      },
+    })
+
+    await client.uploadReleaseAsset(
+      "42",
+      {
+        name: "rdnt-linux-x64",
+        url: "https://example.com/rdnt-linux-x64",
+        size: 3,
+        contentType: "application/octet-stream",
+      },
+      new Uint8Array([9, 8, 7]),
+    )
+
+    expect(requests).toEqual([
+      {
+        url: "https://uploads.github.com/repos/iamvikshan/dmrzl/releases/42/assets?name=rdnt-linux-x64",
+        contentType: "application/octet-stream",
+      },
+    ])
+  })
 })

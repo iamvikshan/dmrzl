@@ -177,6 +177,12 @@ export type SyncClient = {
   fetchReleases(): Promise<Release[]>
   createRelease(release: Release): Promise<Release>
   updateRelease(release: Release): Promise<void>
+  downloadReleaseAsset(asset: ReleaseAsset): Promise<Uint8Array>
+  uploadReleaseAsset(
+    releaseId: string,
+    asset: ReleaseAsset,
+    content?: Uint8Array,
+  ): Promise<void>
   fetchIssues(options?: { includeComments?: boolean }): Promise<Issue[]>
   createIssue(issue: Issue): Promise<number>
   updateIssue(number: number, issue: Issue): Promise<void>
