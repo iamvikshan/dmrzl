@@ -339,8 +339,17 @@ gitlab:
       },
       gitlab: { enabled: false },
     })
-    expect(parsed.github.sync?.branches.botBranches?.patterns).toContain(
-      "renovate/*",
-    )
+    expect(parsed.github.sync?.branches.botBranches?.patterns).toEqual([
+      ...BOT_BRANCH_DEFAULTS,
+    ])
+    expect(
+      BOT_BRANCH_DEFAULTS.some((p) => matchBranchPattern("release-1.0", p)),
+    ).toBe(false)
+    expect(
+      BOT_BRANCH_DEFAULTS.some((p) => matchBranchPattern("123-fix", p)),
+    ).toBe(true)
+    expect(
+      BOT_BRANCH_DEFAULTS.some((p) => matchBranchPattern("JIRA-42", p)),
+    ).toBe(true)
   })
 })
