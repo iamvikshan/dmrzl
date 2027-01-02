@@ -1,9 +1,11 @@
 /**
- * nkrn release publisher — interactive, local-first.
- * Usage: bun scripts/publish.ts [--package nkrn]
+ * Nkrn release publisher — interactive, local-first. Usage: bun
+ * scripts/publish.ts [--package nkrn]
  *
  * Requires: gh CLI, clean working tree.
  */
+
+import { rmSync } from "node:fs"
 
 type PackageConfig = {
   name: string
@@ -50,7 +52,7 @@ function err(msg: string): never {
 }
 
 function run(cmd: string[], opts?: { cwd?: string }): string {
-  const proc = Bun.spawnSync(cmd, { cwd: opts?.cwd })
+  const proc = Bun.spawnSync(cmd, opts?.cwd ? { cwd: opts.cwd } : {})
   if (!proc.success) {
     err(`${cmd[0]} failed: ${proc.stderr.toString()}`)
   }
@@ -71,8 +73,8 @@ function ask(message: string, fallback?: string): Promise<string> {
   const label = fallback ? `${message} (${fallback}): ` : `${message}: `
   process.stdout.write(label)
   const buf = Buffer.alloc(1024)
-  return new Promise<string>(resolve => {
-    process.stdin.once("data", data => {
+  return new Promise<string>((resolve) => {
+    process.stdin.once("data", (data) => {
       Buffer.from(data).copy(buf)
       const val = buf.toString("utf8", 0, data.length).trim()
       resolve(val === "" ? (fallback ?? "") : val)
@@ -83,8 +85,8 @@ function ask(message: string, fallback?: string): Promise<string> {
 function confirmAction(message: string): Promise<boolean> {
   process.stdout.write(`${message} [y/N] `)
   const buf = Buffer.alloc(10)
-  return new Promise<boolean>(resolve => {
-    process.stdin.once("data", data => {
+  return new Promise<boolean>((resolve) => {
+    process.stdin.once("data", (data) => {
       Buffer.from(data).copy(buf)
       resolve(buf.toString("utf8", 0, data.length).trim().toLowerCase() === "y")
     })
@@ -132,13 +134,8 @@ function resolveLatestTag(pkg: PackageConfig): {
     ? proc.stdout.toString().trim().split("\n").filter(Boolean)
     : []
   // Prefer the highest stable (non-prerelease) tag; fall back to highest overall
-  const stableTags = tags.filter(t => /-v\d+\.\d+\.\d+$/.test(t))
-  const tag =
-    stableTags.length > 0
-      ? stableTags[0]
-      : tags.length > 0
-        ? tags[0]
-        : `${pkg.name}-v0.0.0`
+  const stableTags = tags.filter((t) => /-v\d+\.\d+\.\d+$/.test(t))
+  const tag = stableTags[0] ?? tags[0] ?? `${pkg.name}-v0.0.0`
   const suggested = nextPatch(tag.replace(`${pkg.name}-`, ""))
   return { tag, suggested }
 }
@@ -151,7 +148,7 @@ async function gatherReleaseInfo(pkg: PackageConfig, suggested: string) {
   if (!tag) err("Tag is required")
 
   const tagPattern = new RegExp(
-    `^${pkg.name}-v\\d+\\.\\d+\\.\\d+(?:-(?:0|[1-9]\\d*|[A-Za-z-][0-9A-Za-z-]*)(?:\\.(?:0|[1-9]\\d*|[A-Za-z-][0-9A-Za-z-]*))*)?$`,
+    `^${pkg.name}-v\\d+\\.\\d+\\.\\d+(?:-(?:0|[1-9]\\d*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(?:\\.(?:0|[1-9]\\d*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?$`,
   )
   if (!tagPattern.test(tag))
     err(
@@ -165,7 +162,7 @@ async function gatherReleaseInfo(pkg: PackageConfig, suggested: string) {
   return { tag, name, notes }
 }
 
-function buildAndArchive(pkg: PackageConfig): void {
+async function buildAndArchive(pkg: PackageConfig): Promise<void> {
   log("\n  Building...")
   const buildProc = Bun.spawnSync([
     "bun",
@@ -176,30 +173,57 @@ function buildAndArchive(pkg: PackageConfig): void {
   if (!buildProc.success) err(`Build failed: ${buildProc.stderr.toString()}`)
   log("  ✓ Build complete")
 
+  const licenseText = await Bun.file("LICENSE").text()
+  const stagedLicense = `${pkg.distDir}/LICENSE`
+  await Bun.write(stagedLicense, licenseText)
+
   log("  Archiving binaries...")
   Bun.spawnSync(["mkdir", "-p", `${pkg.distDir}/archives`])
-  for (const art of pkg.artifacts) {
-    if (art.path.endsWith(".exe")) {
-      const zipName = art.path
-        .replace(".exe", ".zip")
-        .replace("dist/", "dist/archives/")
-      const zipProc = Bun.spawnSync(["zip", "-q", "-j", zipName, art.path])
-      if (!zipProc.success)
-        err(`Failed to create ${zipName}: ${zipProc.stderr.toString()}`)
-    } else if (!art.path.endsWith(".js")) {
-      const tarName = art.path.replace("dist/", "dist/archives/") + ".tar.gz"
-      const basename = art.path.split("/").pop() ?? art.path
-      const tarProc = Bun.spawnSync([
-        "tar",
-        "-czf",
-        tarName,
-        "-C",
-        pkg.distDir,
-        basename,
-      ])
-      if (!tarProc.success)
-        err(`Failed to create ${tarName}: ${tarProc.stderr.toString()}`)
+  try {
+    for (const art of pkg.artifacts) {
+      if (art.path.endsWith(".js")) {
+        const js = await Bun.file(art.path).text()
+        const header = `/*\n${licenseText}*/\n`
+        const withLicense = js.startsWith("#!")
+          ? js.replace(/^#![^\n]*\n/, (line) => `${line}${header}`)
+          : `${header}${js}`
+        await Bun.write(art.path, withLicense)
+      } else if (art.path.endsWith(".exe")) {
+        const zipName = art.path
+          .replace(".exe", ".zip")
+          .replace("dist/", "dist/archives/")
+        const zipProc = Bun.spawnSync([
+          "zip",
+          "-q",
+          "-j",
+          zipName,
+          art.path,
+          stagedLicense,
+        ])
+        if (!zipProc.success)
+          throw new Error(
+            `Failed to create ${zipName}: ${zipProc.stderr.toString()}`,
+          )
+      } else {
+        const tarName = art.path.replace("dist/", "dist/archives/") + ".tar.gz"
+        const basename = art.path.split("/").pop() ?? art.path
+        const tarProc = Bun.spawnSync([
+          "tar",
+          "-czf",
+          tarName,
+          "-C",
+          pkg.distDir,
+          basename,
+          "LICENSE",
+        ])
+        if (!tarProc.success)
+          throw new Error(
+            `Failed to create ${tarName}: ${tarProc.stderr.toString()}`,
+          )
+      }
     }
+  } finally {
+    rmSync(stagedLicense, { force: true })
   }
   log("  ✓ Archives ready")
 }
@@ -255,6 +279,7 @@ function createGitHubRelease(
     ghArgs.push("--generate-notes")
   }
 
+  ghArgs.push("LICENSE#License (MITNC-1.1)")
   for (const art of pkg.artifacts) {
     ghArgs.push(`${art.path}#${art.label}`)
   }
@@ -296,7 +321,7 @@ async function main(): Promise<void> {
   const ok = await confirmAction("Build, tag, and publish?")
   if (!ok) err("Aborted.")
 
-  buildAndArchive(pkg)
+  await buildAndArchive(pkg)
 
   await commitVersionBump(pkg, tag)
 

@@ -1,9 +1,24 @@
 import inquirer from "inquirer"
-import { GitHubRelease, GitHubTag, GitLabRelease, GitLabTag } from "../types"
 
-/**
- * Step 3: Select specific releases or tags to delete
- */
+import type {
+  GitHubRelease,
+  GitHubTag,
+  GitLabRelease,
+  GitLabTag,
+} from "../types"
+
+function formatItemChoice(
+  item: GitHubRelease | GitHubTag | GitLabRelease | GitLabTag,
+  type: "releases" | "tags",
+): string {
+  if (type === "releases" && "tag_name" in item) {
+    const title = item.name && item.name.length > 0 ? item.name : "No title"
+    return `${item.tag_name} - ${title}`
+  }
+  return item.name ?? ""
+}
+
+/** Step 3: Select specific releases or tags to delete */
 export async function selectItems<
   T extends GitHubRelease | GitHubTag | GitLabRelease | GitLabTag,
 >(items: T[], type: "releases" | "tags", platform: string): Promise<T[]> {
@@ -12,15 +27,12 @@ export async function selectItems<
     return []
   }
 
-  const choices = items.map(item => ({
-    name:
-      type === "releases"
-        ? `${(item as GitHubRelease | GitLabRelease).tag_name} - ${(item as GitHubRelease | GitLabRelease).name || "No title"}`
-        : (item as GitHubTag | GitLabTag).name,
+  const choices = items.map((item) => ({
+    name: formatItemChoice(item, type),
     value: item,
   }))
 
-  const { selected } = await inquirer.prompt([
+  const { selected } = await inquirer.prompt<{ selected: T[] }>([
     {
       type: "checkbox",
       name: "selected",

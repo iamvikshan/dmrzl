@@ -6,8 +6,8 @@
     "dmrzl": "./src/index.ts"
   },
   "scripts": {
-    "start": "bun src/index.ts",
-    "check": "tsc --noEmit"
+    "check": "tsc --noEmit",
+    "start": "bun src/index.ts"
   },
   "dependencies": {
     "@dmrzl/nkrn": "workspace:*"

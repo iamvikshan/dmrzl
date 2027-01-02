@@ -1,9 +1,10 @@
-import { describe, test, expect, beforeEach, afterEach } from "bun:test"
-import { join } from "node:path"
-import { readFile, writeFile, unlink, mkdir, mkdtemp } from "node:fs/promises"
+import { afterEach, beforeEach, describe, expect, test } from "bun:test"
+import { mkdtemp, readFile, unlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { saveConfig } from "./saver"
+import { join } from "node:path"
+
 import type { PlatformNeeds } from "./reader"
+import { saveConfig } from "./saver"
 
 const ALL_PLATFORMS: PlatformNeeds = {
   github: true,
@@ -26,7 +27,7 @@ describe("saveConfig", () => {
     try {
       await unlink(testRcPath)
     } catch {
-      // file might not exist, that's fine
+      // INTENTIONAL: temp rc file may not exist during test teardown
     }
   })
 
@@ -59,7 +60,7 @@ describe("saveConfig", () => {
     // Should not have duplicates
     const tokenLines = content
       .split("\n")
-      .filter(l => l.startsWith("GH_TOKEN="))
+      .filter((l) => l.startsWith("GH_TOKEN="))
     expect(tokenLines).toHaveLength(1)
   })
 

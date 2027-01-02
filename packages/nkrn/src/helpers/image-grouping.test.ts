@@ -1,6 +1,7 @@
-import { describe, test, expect } from "bun:test"
-import { extractBaseName, groupImagesByName } from "./image-grouping"
+import { describe, expect, test } from "bun:test"
+
 import type { DockerImage } from "../types"
+import { extractBaseName, groupImagesByName } from "./image-grouping"
 
 describe("extractBaseName", () => {
   test("extracts from ghcr.io path", () => {
@@ -20,6 +21,12 @@ describe("extractBaseName", () => {
   test("returns full name when no slashes", () => {
     expect(extractBaseName("myapp")).toBe("myapp")
   })
+
+  test("falls back to full name on trailing slash, empty string, or bare slash", () => {
+    expect(extractBaseName("user/image/")).toBe("user/image/")
+    expect(extractBaseName("")).toBe("")
+    expect(extractBaseName("/")).toBe("/")
+  })
 })
 
 describe("groupImagesByName", () => {
@@ -36,11 +43,11 @@ describe("groupImagesByName", () => {
 
     const groups = groupImagesByName(images)
     expect(groups).toHaveLength(1)
-    expect(groups[0].baseName).toBe("myapp")
-    expect(groups[0].registries.ghcr).toBeDefined()
-    expect(groups[0].registries.gitlab).toBeDefined()
-    expect(groups[0].registries.dockerHub).toBeUndefined()
-    expect(groups[0].totalVersions).toBe(3)
+    expect(groups[0]?.baseName).toBe("myapp")
+    expect(groups[0]?.registries.ghcr).toBeDefined()
+    expect(groups[0]?.registries.gitlab).toBeDefined()
+    expect(groups[0]?.registries.dockerHub).toBeUndefined()
+    expect(groups[0]?.totalVersions).toBe(3)
   })
 
   test("keeps different images separate", () => {
@@ -55,7 +62,7 @@ describe("groupImagesByName", () => {
 
     const groups = groupImagesByName(images)
     expect(groups).toHaveLength(2)
-    expect(groups.map(g => g.baseName).sort()).toEqual(["app-a", "app-b"])
+    expect(groups.map((g) => g.baseName).sort()).toEqual(["app-a", "app-b"])
   })
 
   test("sorts groups alphabetically", () => {
@@ -69,16 +76,12 @@ describe("groupImagesByName", () => {
     }
 
     const groups = groupImagesByName(images)
-    expect(groups[0].baseName).toBe("alpha")
-    expect(groups[1].baseName).toBe("zebra")
+    expect(groups[0]?.baseName).toBe("alpha")
+    expect(groups[1]?.baseName).toBe("zebra")
   })
 
   test("handles empty inputs", () => {
-    const groups = groupImagesByName({
-      ghcr: [],
-      gitlab: [],
-      dockerHub: [],
-    })
+    const groups = groupImagesByName({ ghcr: [], gitlab: [], dockerHub: [] })
     expect(groups).toEqual([])
   })
 })

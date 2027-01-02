@@ -4,10 +4,24 @@ tabWidth = 2
 useTabs = false
 semi = false
 singleQuote = false
+quoteProps = "as-needed"
 trailingComma = "all"
 bracketSpacing = true
-arrowParens = "avoid"
-proseWrap = "preserve"
+arrowParens = "always"
+objectWrap = "collapse"
+proseWrap = "always"
 endOfLine = "lf"
-sortPackageJson = true
-ignorePatterns = ["node_modules/", "dist/", "*.lock", ".git/", "CHANGELOG.md"]
+sortPackageJson = { sortScripts = true }
+jsdoc = true
+ignorePatterns = [
+  "node_modules/",
+  "dist/",
+  "*.lock",
+  ".git/",
+  "CHANGELOG.md",
+  "LICENSE",
+  "openwiki/tree.md",
+]
+
+[fmt.sortImports]
+internalPattern = ["#types/", "@dmrzl/"]

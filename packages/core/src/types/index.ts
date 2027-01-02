@@ -1,16 +1,8 @@
-import { AxiosInstance } from "axios"
+import type { AxiosInstance } from "axios"
 
 export type Config = {
-  github: {
-    token: string
-    owner: string
-    repo: string
-  }
-  gitlab: {
-    token: string
-    owner: string
-    repo: string
-  }
+  github: { token: string; owner: string; repo: string }
+  gitlab: { token: string; owner: string; repo: string }
   docker: {
     ghcrToken?: string
     ghcrOwner?: string
@@ -31,24 +23,13 @@ export type APIs = {
   dockerHubApi?: AxiosInstance
 }
 
-export type GitHubRelease = {
-  id: number
-  tag_name: string
-  name?: string
-}
+export type GitHubRelease = { id: number; tag_name: string; name?: string }
 
-export type GitHubTag = {
-  name: string
-}
+export type GitHubTag = { name: string }
 
-export type GitLabRelease = {
-  tag_name: string
-  name?: string
-}
+export type GitLabRelease = { tag_name: string; name?: string }
 
-export type GitLabTag = {
-  name: string
-}
+export type GitLabTag = { name: string }
 
 export type DockerImage = {
   id?: number | string
@@ -67,6 +48,7 @@ export type DockerImageVersion = {
   created_at?: string
   size?: number
   package_name?: string
+  repository_id?: number | string
 }
 
 export type ImageGroup = {
@@ -87,14 +69,8 @@ export type GroupedVersionSelection = {
 }
 
 export type Items = {
-  github: {
-    releases: GitHubRelease[]
-    tags: GitHubTag[]
-  } | null
-  gitlab: {
-    releases: GitLabRelease[]
-    tags: GitLabTag[]
-  } | null
+  github: { releases: GitHubRelease[]; tags: GitHubTag[] } | null
+  gitlab: { releases: GitLabRelease[]; tags: GitLabTag[] } | null
   docker: {
     ghcr: DockerImage[]
     gitlab: DockerImage[]
@@ -103,14 +79,8 @@ export type Items = {
 }
 
 export type ItemsToDelete = {
-  github: {
-    releases: GitHubRelease[]
-    tags: GitHubTag[]
-  } | null
-  gitlab: {
-    releases: GitLabRelease[]
-    tags: GitLabTag[]
-  } | null
+  github: { releases: GitHubRelease[]; tags: GitHubTag[] } | null
+  gitlab: { releases: GitLabRelease[]; tags: GitLabTag[] } | null
   docker: {
     ghcr: DockerImageVersion[]
     gitlab: DockerImageVersion[]

@@ -1,14 +1,11 @@
 /**
- * Monorepo build script — builds packages that have a build target.
- * Usage: bun scripts/build.ts [--package nkrn] [--all]
+ * Monorepo build script — builds packages that have a build target. Usage: bun
+ * scripts/build.ts [--package nkrn] [--all]
  */
 
 import { mkdirSync } from "node:fs"
 
-type BuildTarget = {
-  target: string
-  name: string
-}
+type BuildTarget = { target: string; name: string }
 
 type BuildPackageConfig = {
   name: string
@@ -94,7 +91,9 @@ function buildMain() {
   }
 
   const packages = targetPkg
-    ? [BUILD_PACKAGES[targetPkg]].filter(Boolean)
+    ? [BUILD_PACKAGES[targetPkg]].filter(
+        (pkg): pkg is BuildPackageConfig => pkg !== undefined,
+      )
     : Object.values(BUILD_PACKAGES)
 
   if (packages.length === 0) {

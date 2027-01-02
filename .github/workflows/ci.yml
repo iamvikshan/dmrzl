@@ -1,0 +1,130 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Format, Lint, Typecheck & Test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      checkout: ${{ steps.outcomes.outputs.checkout }}
+      bun_setup: ${{ steps.outcomes.outputs.bun_setup }}
+      fmt: ${{ steps.outcomes.outputs.fmt }}
+      lint: ${{ steps.outcomes.outputs.lint }}
+      typecheck: ${{ steps.outcomes.outputs.typecheck }}
+      build: ${{ steps.outcomes.outputs.build }}
+      tests: ${{ steps.outcomes.outputs.tests }}
+    steps:
+      - name: Checkout repository
+        id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Bun runtime and dependencies
+        id: bun-setup
+        uses: iamvikshan/.github/.github/actions/bun@c2df815bca1e290ef03467c6cd82c3461d21b119 # main
+
+      - name: Check formatting
+        id: fmt
+        run: bun run fmt:check
+
+      - name: Lint workspace
+        id: lint
+        run: bun run lint
+
+      - name: Typecheck workspaces
+        id: typecheck
+        run: bun run --workspaces check
+
+      - name: Build JS bundle
+        id: build
+        run: bun run --filter @dmrzl/nkrn build
+
+      - name: Run tests
+        id: tests
+        run: bun run test
+
+      - name: Record gate outcomes
+        id: outcomes
+        if: always()
+        env:
+          OUTCOME_CHECKOUT: ${{ steps.checkout.outcome }}
+          OUTCOME_BUN_SETUP: ${{ steps.bun-setup.outcome }}
+          OUTCOME_FMT: ${{ steps.fmt.outcome }}
+          OUTCOME_LINT: ${{ steps.lint.outcome }}
+          OUTCOME_TYPECHECK: ${{ steps.typecheck.outcome }}
+          OUTCOME_BUILD: ${{ steps.build.outcome }}
+          OUTCOME_TESTS: ${{ steps.tests.outcome }}
+        run: |
+          {
+            echo "checkout=${OUTCOME_CHECKOUT}"
+            echo "bun_setup=${OUTCOME_BUN_SETUP}"
+            echo "fmt=${OUTCOME_FMT}"
+            echo "lint=${OUTCOME_LINT}"
+            echo "typecheck=${OUTCOME_TYPECHECK}"
+            echo "build=${OUTCOME_BUILD}"
+            echo "tests=${OUTCOME_TESTS}"
+          } >> "$GITHUB_OUTPUT"
+
+  publish-artifact:
+    name: Publish PR Artifact
+    needs: check
+    if: >-
+      !cancelled() && github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    continue-on-error: true
+    steps:
+      - name: Publish PR artifact
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          OUTCOME_CHECKOUT: ${{ needs.check.outputs.checkout }}
+          OUTCOME_BUN_SETUP: ${{ needs.check.outputs.bun_setup }}
+          OUTCOME_FMT: ${{ needs.check.outputs.fmt }}
+          OUTCOME_LINT: ${{ needs.check.outputs.lint }}
+          OUTCOME_TYPECHECK: ${{ needs.check.outputs.typecheck }}
+          OUTCOME_BUILD: ${{ needs.check.outputs.build }}
+          OUTCOME_TESTS: ${{ needs.check.outputs.tests }}
+          RUN_URL:
+            ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{
+            github.run_id }}
+        run: |
+          cat <<EOF > ci-gates-report.md
+          # CI Gates
+
+          Commit: \`${HEAD_SHA}\` | [Workflow run](${RUN_URL})
+
+          | Step | Outcome |
+          | --- | --- |
+          | Checkout repository | \`${OUTCOME_CHECKOUT}\` |
+          | Bun setup & dependencies | \`${OUTCOME_BUN_SETUP}\` |
+          | Formatting (\`bun run fmt:check\`) | \`${OUTCOME_FMT}\` |
+          | Lint (\`oxlint\`) | \`${OUTCOME_LINT}\` |
+          | Typecheck (\`bun run --workspaces check\`) | \`${OUTCOME_TYPECHECK}\` |
+          | Build (\`nkrn\` JS bundle) | \`${OUTCOME_BUILD}\` |
+          | Tests (\`bun run test\`) | \`${OUTCOME_TESTS}\` |
+          EOF
+          gh api -X PUT \
+            "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/artifacts/ci-gates" \
+            -f type=generic \
+            -F body=@ci-gates-report.md \
+            -f commit_oid="${HEAD_SHA}"

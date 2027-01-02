@@ -1,10 +1,8 @@
 import inquirer from "inquirer"
 
-export const BACK_OPTION = "← Go Back"
+export const BACK_OPTION = "<- Go Back"
 
-/**
- * Step 1: Ask what to delete
- */
+/** Step 1: Ask what to delete */
 export async function selectWhatToDelete(): Promise<
   | {
       deleteReleases: boolean
@@ -14,7 +12,7 @@ export async function selectWhatToDelete(): Promise<
     }
   | { goBack: true }
 > {
-  const { whatToDelete } = await inquirer.prompt([
+  const { whatToDelete } = await inquirer.prompt<{ whatToDelete: string }>([
     {
       type: "select",
       name: "whatToDelete",
@@ -25,10 +23,7 @@ export async function selectWhatToDelete(): Promise<
         { name: "Tags only", value: "tags" },
         { name: "Containers only", value: "containers" },
         { name: "Releases & Tags", value: "releases-tags" },
-        {
-          name: "Everything Everywhere All at Once ",
-          value: "everything",
-        },
+        { name: "Everything Everywhere All at Once ", value: "everything" },
         new inquirer.Separator(),
         { name: " Exit", value: "exit" },
       ],
@@ -49,9 +44,7 @@ export async function selectWhatToDelete(): Promise<
   }
 }
 
-/**
- * Step 2: Ask which platforms to use
- */
+/** Step 2: Ask which platforms to use */
 export async function selectPlatforms(options: {
   needGitPlatforms: boolean
   needContainerRegistries: boolean
@@ -66,13 +59,7 @@ export async function selectPlatforms(options: {
     }
   | { goBack: true }
 > {
-  const platforms: {
-    github: boolean
-    gitlab: boolean
-    ghcr: boolean
-    gitlabRegistry: boolean
-    dockerHub: boolean
-  } = {
+  const platforms = {
     github: false,
     gitlab: false,
     ghcr: false,
@@ -80,9 +67,8 @@ export async function selectPlatforms(options: {
     dockerHub: false,
   }
 
-  // Ask for Git platforms if we need releases/tags
   if (options.needGitPlatforms) {
-    const { gitPlatforms } = await inquirer.prompt([
+    const { gitPlatforms } = await inquirer.prompt<{ gitPlatforms: string }>([
       {
         type: "select",
         name: "gitPlatforms",
@@ -105,7 +91,6 @@ export async function selectPlatforms(options: {
     platforms.github = ["github", "everywhere"].includes(gitPlatforms)
     platforms.gitlab = ["gitlab", "everywhere"].includes(gitPlatforms)
 
-    // If selecting containers and chose "everywhere", auto-select all container registries
     if (options.needContainerRegistries && gitPlatforms === "everywhere") {
       platforms.ghcr = true
       platforms.gitlabRegistry = true
@@ -113,17 +98,14 @@ export async function selectPlatforms(options: {
       return { ...platforms, goBack: false as const }
     }
 
-    // If we also need containers and GitHub is selected, auto-select GHCR
     if (options.needContainerRegistries && platforms.github) {
       platforms.ghcr = true
     }
   }
 
-  // Ask for container registries if we need them and didn't select "everywhere"
   if (options.needContainerRegistries) {
     const choices = []
 
-    // Only show GHCR if GitHub wasn't already selected
     if (!platforms.ghcr) {
       choices.push({
         name: "GitHub Container Registry (GHCR)",
@@ -140,7 +122,9 @@ export async function selectPlatforms(options: {
       { name: BACK_OPTION, value: "back" },
     )
 
-    const { containerRegistries } = await inquirer.prompt([
+    const { containerRegistries } = await inquirer.prompt<{
+      containerRegistries: string[]
+    }>([
       {
         type: "checkbox",
         name: "containerRegistries",
@@ -150,7 +134,6 @@ export async function selectPlatforms(options: {
       },
     ])
 
-    // Check if back was selected
     if (containerRegistries.includes("back")) {
       return { goBack: true }
     }

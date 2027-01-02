@@ -1,15 +1,13 @@
-import { Config, APIs } from "../types"
+import type { APIs, Config } from "../types"
+import { createDockerApis } from "./docker"
 import { createGitHubApi } from "./github"
 import { createGitLabApi } from "./gitlab"
-import { createDockerApis } from "./docker"
 
 export * from "./github"
 export * from "./gitlab"
 export * from "./docker"
 
-/**
- * Create all API clients based on configuration
- */
+/** Create all API clients based on configuration */
 export function createApis(config: Config): APIs {
   const githubApi = createGitHubApi(config)
   const gitlabApi = createGitLabApi(config)
