@@ -7,6 +7,7 @@ on:
       - "packages/nkrn/**"
       - "packages/core/**"
       - "packages/rdnt/**"
+      - "types/rdnt/**"
   workflow_dispatch:
     inputs:
       package:
@@ -90,7 +91,7 @@ jobs:
           HAS_NKRN=false
           HAS_RDNT=false
           if printf '%s\n' "$FILES" | grep -qE '^packages/(nkrn|core)/'; then HAS_NKRN=true; fi
-          if printf '%s\n' "$FILES" | grep -qE '^packages/rdnt/'; then HAS_RDNT=true; fi
+          if printf '%s\n' "$FILES" | grep -qE '^(packages|types)/rdnt/'; then HAS_RDNT=true; fi
           if [ "$HAS_NKRN" = "true" ]; then
             if [ "$HAS_RDNT" = "true" ]; then
               echo "::warning::both nkrn/core and rdnt changed; releasing nkrn first — dispatch rdnt separately."
@@ -362,13 +363,25 @@ jobs:
             ENTRY="packages/${PKG}/src/cli.ts"
           fi
           bun build "$ENTRY" --target=bun --outfile "$OUT"
+          sed -e '1{/^#!/d;}' "$OUT" > "${OUT}.body"
           {
-            printf '#!/usr/bin/env bun\n/*\n'
+            printf '#!/usr/bin/env bun\n'
+            if [ "$(head -n 1 "${OUT}.body")" = "// @bun" ]; then
+              printf '// @bun\n'
+              tail -n +2 "${OUT}.body" > "${OUT}.rest"
+            else
+              mv "${OUT}.body" "${OUT}.rest"
+            fi
+            printf '/*\n'
             cat LICENSE
             printf '*/\n'
-            cat "$OUT"
+            cat "${OUT}.rest"
           } > "${OUT}.tmp"
           mv "${OUT}.tmp" "$OUT"
+          rm -f "${OUT}.body" "${OUT}.rest"
+          test "$(head -n 1 "$OUT")" = "#!/usr/bin/env bun"
+          test "$(grep -c '^#!' "$OUT")" -eq 1
+          bun "$OUT" --help >/dev/null
 
       - name: Download compiled binary archives
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
