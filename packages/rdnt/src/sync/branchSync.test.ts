@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it } from "bun:test"
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import {
+  chmodSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -394,6 +400,18 @@ describe("syncBranches", () => {
       env,
     })
 
+    const fakeBin = makeTempDir("rdnt-push-log-")
+    const pushLog = join(fakeBin, "push.log")
+    const realGit = Bun.which("git")
+    if (!realGit) throw new Error("git binary not found")
+    const wrapper = join(fakeBin, "git")
+    writeFileSync(
+      wrapper,
+      `#!/bin/sh\nif [ "$1" = "push" ]; then\n  printf '%s\n' "$*" >> "${pushLog}"\nfi\nexec "${realGit}" "$@"\n`,
+      "utf8",
+    )
+    chmodSync(wrapper, 0o755)
+
     const res = await syncBranches({
       sourceClient: stubClient("github", [
         { name: "main", sha: v2Sha, protected: true },
@@ -415,8 +433,21 @@ describe("syncBranches", () => {
         },
       },
       cwd: syncWork,
-      gitEnv: env,
+      gitEnv: { ...env, PATH: `${fakeBin}:${env.PATH ?? ""}` },
     })
+
+    const pushCalls = readFileSync(pushLog, "utf8").trim().split("\n")
+    const mainPush = pushCalls.find((line) =>
+      line.includes("refs/remotes/rdnt-source/main:refs/heads/main"),
+    )
+    const deletePush = pushCalls.find((line) =>
+      line.includes(":refs/heads/renovate/old"),
+    )
+    expect(mainPush).toBeDefined()
+    expect(mainPush).not.toContain("--force-with-lease")
+    expect(mainPush).not.toContain("--force")
+    expect(deletePush).toBeDefined()
+    expect(deletePush).toContain("--force-with-lease=")
 
     expect(res.updated).toBe(1)
     expect(res.created).toBe(0)
