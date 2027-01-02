@@ -1,0 +1,40 @@
+name: rdnt
+description:
+  sync repository state between GitHub and GitLab using @dmrzl/rdnt from source
+
+inputs:
+  GH_TOKEN:
+    description: GitHub token for API and git operations
+    required: true
+  GITLAB_TOKEN:
+    description: GitLab token for API and git operations
+    required: true
+  CONFIG_PATH:
+    description:
+      path to sync-config.yml (defaults to .github/sync-config.yml when empty)
+    required: false
+    default: ""
+  SYNC_DIRECTION:
+    description: Sync direction (github-to-gitlab, gitlab-to-github, or both)
+    required: false
+    default: github-to-gitlab
+  DRY_RUN:
+    description: Preview changes without mutating target
+    required: false
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - name: Setup Bun runtime and dependencies
+      uses: iamvikshan/.github/.github/actions/bun@c2df815bca1e290ef03467c6cd82c3461d21b119 # main
+
+    - name: Run rdnt sync from source
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.GH_TOKEN }}
+        GITLAB_TOKEN: ${{ inputs.GITLAB_TOKEN }}
+        CONFIG_PATH: ${{ inputs.CONFIG_PATH }}
+        SYNC_DIRECTION: ${{ inputs.SYNC_DIRECTION }}
+        DRY_RUN: ${{ inputs.DRY_RUN }}
+      run: bun "${{ github.action_path }}/../../packages/rdnt/src/cli.ts" sync

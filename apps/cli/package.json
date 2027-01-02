@@ -10,7 +10,8 @@
     "start": "bun src/index.ts"
   },
   "dependencies": {
-    "@dmrzl/nkrn": "workspace:*"
+    "@dmrzl/nkrn": "workspace:*",
+    "@dmrzl/rdnt": "workspace:*"
   },
   "devDependencies": {
     "bun-types": "^1.4.5",

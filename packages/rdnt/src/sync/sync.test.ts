@@ -11,6 +11,7 @@ import type {
 
 import { getDefaultConfig } from "../config/schema"
 import { appendSyncMeta } from "../utils/syncMetadata"
+import { createTargetCommitResolver } from "./commitResolution"
 import { syncIssues } from "./issueSync"
 import { syncDescription } from "./metadataSync"
 import { syncPullRequests } from "./prSync"
@@ -417,5 +418,35 @@ describe("sync steps", () => {
       "pr:create:New merged PR",
       "pr:update:201:closed",
     ])
+  })
+
+  it("retries createTargetCommitResolver after a transient rejection", async () => {
+    let calls = 0
+    const target = makeClient("gitlab", {
+      branches: [{ name: "main", sha: "deadbeef", protected: true }],
+    })
+    target.getRepoInfo = () => {
+      calls += 1
+      if (calls === 1) return Promise.reject(new Error("transient 502"))
+      return Promise.resolve({
+        owner: "octo",
+        repo: "repo",
+        description: null,
+        defaultBranch: "main",
+      })
+    }
+    const resolve = createTargetCommitResolver(target)
+    let caught: unknown
+    try {
+      await resolve()
+    } catch (error) {
+      // INTENTIONAL: assert the first call rejects before testing retry
+      caught = error
+    }
+    expect(caught).toBeInstanceOf(Error)
+    expect((caught as Error).message).toContain("transient 502")
+    expect(await resolve()).toBe("deadbeef")
+    expect(await resolve()).toBe("deadbeef")
+    expect(calls).toBe(2)
   })
 })

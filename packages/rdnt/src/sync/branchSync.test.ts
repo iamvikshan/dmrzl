@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "bun:test"
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -200,7 +200,7 @@ describe("syncBranches", () => {
     await execGit(["init", "--bare", "-q"], { cwd: targetBare, env })
     await execGit(["init", "-q"], { cwd: syncWork, env })
 
-    // Shared base commit
+    // shared base commit
     await execGit(["init", "-q", "-b", "main"], { cwd: workSrc, env })
     await execGit(["config", "user.email", "test@example.com"], {
       cwd: workSrc,
@@ -211,7 +211,7 @@ describe("syncBranches", () => {
     await execGit(["add", "base.txt"], { cwd: workSrc, env })
     await execGit(["commit", "-q", "-m", "base"], { cwd: workSrc, env })
 
-    // Clone to target workspace and create divergent target-only commit
+    // clone to target workspace and create divergent target-only commit
     await execGit(["clone", "-q", workSrc, workTgt], { cwd: tmpdir(), env })
     await execGit(["config", "user.email", "test@example.com"], {
       cwd: workTgt,
@@ -229,7 +229,7 @@ describe("syncBranches", () => {
       env,
     })
 
-    // Create divergent source-only commit
+    // create divergent source-only commit
     writeFileSync(join(workSrc, "source.txt"), "source-only\n")
     await execGit(["add", "source.txt"], { cwd: workSrc, env })
     await execGit(["commit", "-q", "-m", "source-only"], { cwd: workSrc, env })
@@ -271,5 +271,79 @@ describe("syncBranches", () => {
       await execGit(["rev-parse", "refs/heads/main"], { cwd: targetBare, env })
     ).stdout.trim()
     expect(preserved).toBe(targetOnlySha)
+  })
+
+  it("records an error instead of treating merge-base exit code > 1 as divergence", async () => {
+    const env = cleanGitEnv()
+    const sourceBare = makeTempDir("rdnt-src-mb-")
+    const targetBare = makeTempDir("rdnt-tgt-mb-")
+    const workSrc = makeTempDir("rdnt-work-mb-")
+    const syncWork = makeTempDir("rdnt-sync-mb-")
+    const fakeBin = makeTempDir("rdnt-fake-git-")
+
+    await execGit(["init", "--bare", "-q"], { cwd: sourceBare, env })
+    await execGit(["init", "--bare", "-q"], { cwd: targetBare, env })
+    await execGit(["init", "-q"], { cwd: syncWork, env })
+    await execGit(["init", "-q", "-b", "main"], { cwd: workSrc, env })
+    await execGit(["config", "user.email", "test@example.com"], {
+      cwd: workSrc,
+      env,
+    })
+    await execGit(["config", "user.name", "Test"], { cwd: workSrc, env })
+    writeFileSync(join(workSrc, "a.txt"), "a\n")
+    await execGit(["add", "a.txt"], { cwd: workSrc, env })
+    await execGit(["commit", "-q", "-m", "init"], { cwd: workSrc, env })
+    const sha = (
+      await execGit(["rev-parse", "HEAD"], { cwd: workSrc, env })
+    ).stdout.trim()
+    await execGit(["push", sourceBare, "HEAD:refs/heads/main"], {
+      cwd: workSrc,
+      env,
+    })
+    await execGit(["push", targetBare, "HEAD:refs/heads/main"], {
+      cwd: workSrc,
+      env,
+    })
+
+    const realGit = Bun.which("git")
+    if (!realGit) throw new Error("git binary not found")
+    const wrapper = join(fakeBin, "git")
+    writeFileSync(
+      wrapper,
+      `#!/bin/sh\nif [ "$1" = "merge-base" ]; then\n  echo "fatal: simulated git error" >&2\n  exit 128\nfi\nexec "${realGit}" "$@"\n`,
+      "utf8",
+    )
+    chmodSync(wrapper, 0o755)
+
+    const res = await syncBranches({
+      sourceClient: stubClient("github", [
+        { name: "main", sha, protected: false },
+      ]),
+      targetClient: stubClient("gitlab", [
+        {
+          name: "main",
+          sha: "0000000000000000000000000000000000000000",
+          protected: false,
+        },
+      ]),
+      sourceRemoteUrl: sourceBare,
+      targetRemoteUrl: targetBare,
+      config: {
+        enabled: true,
+        protected: true,
+        pattern: "*",
+        historySync: {
+          enabled: true,
+          strategy: "skip-diverged",
+          createMergeCommits: false,
+          mergeMessage: "sync",
+        },
+      },
+      cwd: syncWork,
+      gitEnv: { ...env, PATH: `${fakeBin}:${env.PATH ?? ""}` },
+    })
+    expect(res.skipped).toBe(0)
+    expect(res.errors.length).toBe(1)
+    expect(res.errors[0]).toContain("exit code 128")
   })
 })

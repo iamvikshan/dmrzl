@@ -22,10 +22,8 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # known temporary limitation: gitsync@v2.0.2 mirrors open manual GitHub drafts
-      # on subsequent main pushes; draft filtering will be handled in the packages/rdnt port.
       - name: Sync with GitLab
-        uses: iamvikshan/gitsync@be62417359b924e18949ff619795b9da8f959ef9 # v2.0.2
+        uses: ./actions/rdnt
         with:
           GITLAB_TOKEN: ${{ secrets.GITLAB_TOKEN }}
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
