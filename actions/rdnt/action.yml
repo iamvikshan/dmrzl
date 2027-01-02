@@ -28,6 +28,13 @@ runs:
   steps:
     - name: Setup Bun runtime and dependencies
       uses: iamvikshan/.github/.github/actions/bun@c2df815bca1e290ef03467c6cd82c3461d21b119 # main
+      with:
+        working-directory: ${{ github.action_path }}/../..
+        install-args: |
+          --production
+          --frozen-lockfile
+          --ignore-scripts
+          --filter=@dmrzl/rdnt
 
     - name: Run rdnt sync from source
       shell: bash
