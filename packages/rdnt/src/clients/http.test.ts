@@ -432,4 +432,38 @@ describe("HttpClient", () => {
     expect(created).toEqual({ ok: true })
     expect(calls).toBe(2)
   })
+
+  it("downloadBinary strips auth headers on cross-origin redirects and uploads raw bytes", async () => {
+    const seenAuth: Array<string | null> = []
+    const client = createMockClient((input, init) => {
+      const url = typeof input === "string" ? input : input.toString()
+      const headers = new Headers(init?.headers)
+      seenAuth.push(headers.get("authorization"))
+      if (url === "https://api.example.com/asset/1") {
+        return Promise.resolve(
+          new Response(null, {
+            status: 302,
+            headers: { location: "https://cdn.example.net/blob/1" },
+          }),
+        )
+      }
+      if (url === "https://cdn.example.net/blob/1") {
+        return Promise.resolve(
+          new Response(new Uint8Array([1, 2, 3]), { status: 200 }),
+        )
+      }
+      return Promise.resolve(new Response(null, { status: 201 }))
+    })
+
+    const bytes = await client.downloadBinary("https://api.example.com/asset/1")
+    expect([...bytes]).toEqual([1, 2, 3])
+    expect(seenAuth).toEqual(["Bearer tok", null])
+
+    await client.uploadBinary(
+      "https://api.example.com/upload",
+      new Uint8Array([4, 5]),
+      "application/octet-stream",
+    )
+    expect(seenAuth).toEqual(["Bearer tok", null, "Bearer tok"])
+  })
 })

@@ -312,4 +312,53 @@ describe("GitLabClient", () => {
     expect(mrs[0]?.comments).toHaveLength(1)
     expect(mrs[0]?.comments?.[0]?.body).toBe("ship it")
   })
+
+  it("creates GitLab release asset links with valid link_type mapping", async () => {
+    const payloads: Array<{ url: string; body: unknown }> = []
+    const client = new GitLabClient({
+      token: "glpat_test",
+      repo: { owner: "vikshan", repo: "dmrzl" },
+      fetchFn: (input, init) => {
+        const url = typeof input === "string" ? input : input.toString()
+        payloads.push({
+          url,
+          body:
+            typeof init?.body === "string" ? JSON.parse(init.body) : undefined,
+        })
+        return Promise.resolve(new Response("{}", { status: 201 }))
+      },
+    })
+
+    await client.uploadReleaseAsset("v1.0.0", {
+      name: "rdnt-linux-x64",
+      url: "https://github.com/iamvikshan/dmrzl/releases/download/v1.0.0/rdnt-linux-x64",
+      size: 1024,
+      contentType: "application/octet-stream",
+    })
+    await client.uploadReleaseAsset("v1.0.0", {
+      name: "preview.png",
+      url: "https://github.com/iamvikshan/dmrzl/releases/download/v1.0.0/preview.png",
+      size: 512,
+      contentType: "image/png",
+    })
+
+    expect(payloads).toEqual([
+      {
+        url: "https://gitlab.com/api/v4/projects/vikshan%2Fdmrzl/releases/v1.0.0/assets/links",
+        body: {
+          name: "rdnt-linux-x64",
+          url: "https://github.com/iamvikshan/dmrzl/releases/download/v1.0.0/rdnt-linux-x64",
+          link_type: "package",
+        },
+      },
+      {
+        url: "https://gitlab.com/api/v4/projects/vikshan%2Fdmrzl/releases/v1.0.0/assets/links",
+        body: {
+          name: "preview.png",
+          url: "https://github.com/iamvikshan/dmrzl/releases/download/v1.0.0/preview.png",
+          link_type: "image",
+        },
+      },
+    ])
+  })
 })

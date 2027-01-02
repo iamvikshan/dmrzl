@@ -357,4 +357,99 @@ export class HttpClient {
     if (!text) return undefined as T
     return JSON.parse(text) as T
   }
+
+  async downloadBinary(
+    url: string,
+    extraHeaders: Record<string, string> = {},
+  ): Promise<Uint8Array> {
+    const safeInitial = assertSafeEndpointUrl(url)
+    const baseOrigin = new URL(this.baseUrl).origin
+    const headers = new Headers(extraHeaders)
+    if (safeInitial.origin === baseOrigin) {
+      for (const [k, v] of Object.entries(this.headers)) {
+        if (!headers.has(k)) headers.set(k, v)
+      }
+    }
+
+    let currentUrl = safeInitial.toString()
+    let currentOrigin = safeInitial.origin
+    for (let hop = 0; hop <= MAX_REDIRECT_HOPS; hop++) {
+      const response = await this.fetchFn(currentUrl, {
+        method: "GET",
+        headers,
+        redirect: "manual",
+      })
+      if (!REDIRECT_STATUSES.has(response.status)) {
+        if (!response.ok) {
+          const detail = (await response.text()).trim()
+          throw new ApiError(
+            `HTTP GET ${currentUrl} failed (${response.status})${detail ? `: ${detail}` : ""}; verify asset URL and token permissions.`,
+            response.status,
+            currentUrl,
+          )
+        }
+        return new Uint8Array(await response.arrayBuffer())
+      }
+
+      await response.body?.cancel()
+      const location = response.headers.get("location")?.trim()
+      if (!location) {
+        throw new ApiError(
+          `HTTP redirect (${response.status}) at ${currentUrl} missing Location header.`,
+          response.status,
+          currentUrl,
+        )
+      }
+      if (hop === MAX_REDIRECT_HOPS) {
+        throw new ApiError(
+          `Too many redirects (>${MAX_REDIRECT_HOPS}) starting from ${url}.`,
+          response.status,
+          currentUrl,
+        )
+      }
+
+      const nextUrl = new URL(location, currentUrl)
+      assertSafeEndpointUrl(nextUrl.toString())
+      if (nextUrl.origin !== currentOrigin) {
+        headers.delete("authorization")
+        headers.delete("private-token")
+        headers.delete("cookie")
+        for (const key of Object.keys(this.headers)) {
+          headers.delete(key)
+        }
+      }
+      currentUrl = nextUrl.toString()
+      currentOrigin = nextUrl.origin
+    }
+
+    throw new ApiError(
+      `Too many redirects (>${MAX_REDIRECT_HOPS}) starting from ${url}.`,
+      310,
+      url,
+    )
+  }
+
+  async uploadBinary(
+    url: string,
+    content: Uint8Array,
+    contentType: string,
+  ): Promise<void> {
+    const safeUrl = assertSafeEndpointUrl(url).toString()
+    const response = await this.fetchWithSafeRedirects(safeUrl, {
+      method: "POST",
+      headers: {
+        ...this.headers,
+        "Content-Type": contentType || "application/octet-stream",
+      },
+      body: content,
+    })
+    if (!response.ok) {
+      const detail = (await response.text()).trim()
+      throw new ApiError(
+        `HTTP POST ${safeUrl} failed (${response.status})${detail ? `: ${detail}` : ""}; verify token scopes and upload target.`,
+        response.status,
+        safeUrl,
+      )
+    }
+  }
 }

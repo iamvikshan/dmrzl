@@ -72,6 +72,8 @@ function makeClient(
       )
       return Promise.resolve()
     },
+    downloadReleaseAsset: () => Promise.resolve(new Uint8Array()),
+    uploadReleaseAsset: () => Promise.resolve(),
     fetchIssues: () => Promise.resolve(data.issues ?? []),
     createIssue: (issue) => {
       log.push(`issue:create:${issue.title}:${issue.body}`)

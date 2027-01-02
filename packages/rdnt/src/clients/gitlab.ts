@@ -7,13 +7,14 @@ import type {
   Issue,
   PullRequest,
   Release,
+  ReleaseAsset,
   Repository,
   SyncClient,
   Tag,
   Visibility,
 } from "#types/rdnt"
 
-import { formatGitLabHost } from "../config/git"
+import { assertSafeEndpointUrl, formatGitLabHost } from "../config/git"
 import { createLogger, type ScopedLogger } from "../config/logger"
 import { matchBranchPattern } from "../config/schema"
 import { ApiError, type FetchLike, type GraphQLPage, HttpClient } from "./http"
@@ -504,6 +505,25 @@ export class GitLabClient implements SyncClient {
       "PUT",
       `projects/${this.projectRef()}/releases/${encodeURIComponent(release.tag)}`,
       { name: release.name, description: release.body },
+    )
+  }
+
+  async downloadReleaseAsset(asset: ReleaseAsset): Promise<Uint8Array> {
+    return this.http.downloadBinary(asset.url)
+  }
+
+  async uploadReleaseAsset(
+    releaseId: string,
+    asset: ReleaseAsset,
+  ): Promise<void> {
+    assertSafeEndpointUrl(asset.url)
+    const linkType = asset.contentType.startsWith("image/")
+      ? "image"
+      : "package"
+    await this.http.rest(
+      "POST",
+      `projects/${this.projectRef()}/releases/${encodeURIComponent(releaseId)}/assets/links`,
+      { name: asset.name, url: asset.url, link_type: linkType },
     )
   }
 

@@ -7,6 +7,7 @@ import type {
   Issue,
   PullRequest,
   Release,
+  ReleaseAsset,
   Repository,
   SyncClient,
   Tag,
@@ -14,6 +15,7 @@ import type {
   Visibility,
 } from "#types/rdnt"
 
+import { assertSafeEndpointUrl } from "../config/git"
 import { createLogger, type ScopedLogger } from "../config/logger"
 import { matchBranchPattern } from "../config/schema"
 import { type FetchLike, type GraphQLPage, HttpClient } from "./http"
@@ -136,20 +138,34 @@ function mapGhComment(node: GhCommentNode): Comment {
   }
 }
 
+function deriveUploadsBaseUrl(apiBaseUrl: string): string {
+  const parsed = assertSafeEndpointUrl(apiBaseUrl)
+  if (parsed.hostname === "api.github.com") {
+    return "https://uploads.github.com"
+  }
+  const trimmed = parsed.toString().replace(/\/+$/, "")
+  return trimmed.endsWith("/api/v3")
+    ? `${trimmed.slice(0, -"/api/v3".length)}/api/uploads`
+    : trimmed
+}
+
 export class GitHubClient implements SyncClient {
   readonly platform = "github" as const
   readonly repo: Repository
   private readonly http: HttpClient
+  private readonly uploadsBaseUrl: string
   private readonly log: ScopedLogger
 
   constructor(options: GitHubClientOptions) {
     if (!options.token) {
       throw new Error("GitHub token is required to initialize GitHubClient")
     }
+    const apiBaseUrl = options.apiBaseUrl ?? "https://api.github.com"
     this.repo = options.repo
     this.log = options.logger ?? createLogger("github")
+    this.uploadsBaseUrl = deriveUploadsBaseUrl(apiBaseUrl)
     this.http = new HttpClient({
-      baseUrl: options.apiBaseUrl ?? "https://api.github.com",
+      baseUrl: apiBaseUrl,
       graphqlUrl: options.graphqlUrl ?? "https://api.github.com/graphql",
       headers: {
         Authorization: `Bearer ${options.token}`,
@@ -503,6 +519,30 @@ export class GitHubClient implements SyncClient {
       draft: release.draft,
       prerelease: release.prerelease,
     })
+  }
+
+  async downloadReleaseAsset(asset: ReleaseAsset): Promise<Uint8Array> {
+    return this.http.downloadBinary(asset.url, {
+      Accept: "application/octet-stream",
+    })
+  }
+
+  async uploadReleaseAsset(
+    releaseId: string,
+    asset: ReleaseAsset,
+    content?: Uint8Array,
+  ): Promise<void> {
+    if (!content) {
+      throw new Error(
+        `Binary content is required to upload GitHub release asset "${asset.name}"`,
+      )
+    }
+    const url = `${this.uploadsBaseUrl}/${this.repoPath(`releases/${encodeURIComponent(releaseId)}/assets`)}?name=${encodeURIComponent(asset.name)}`
+    await this.http.uploadBinary(
+      url,
+      content,
+      asset.contentType || "application/octet-stream",
+    )
   }
 
   async fetchIssues(

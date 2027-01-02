@@ -61,6 +61,8 @@ function stubClient(
     fetchReleases: () => Promise.resolve([]),
     createRelease: (r) => Promise.resolve(r),
     updateRelease: () => Promise.resolve(),
+    downloadReleaseAsset: () => Promise.resolve(new Uint8Array()),
+    uploadReleaseAsset: () => Promise.resolve(),
     fetchIssues: () => Promise.resolve([]),
     createIssue: () => Promise.resolve(1),
     updateIssue: () => Promise.resolve(),
