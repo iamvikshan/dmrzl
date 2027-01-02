@@ -11,7 +11,7 @@ inputs:
     required: true
   CONFIG_PATH:
     description:
-      Path to sync-config.yml (defaults to .github/sync-config.yml when empty)
+      path to sync-config.yml (defaults to .github/sync-config.yml when empty)
     required: false
     default: ""
   SYNC_DIRECTION:
