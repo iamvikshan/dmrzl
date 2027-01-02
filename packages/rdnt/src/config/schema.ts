@@ -23,7 +23,7 @@ export const BOT_BRANCH_DEFAULTS: readonly string[] = [
   "wip-*",
   "draft-*",
   "^\\d+-",
-  "^[a-zA-Z]+-\\d+$",
+  "^(?![rR][eE][lL][eE][aA][sS][eE]-)[a-zA-Z]+-\\d+(?:-|$)",
 ]
 
 export const PROTECTED_BRANCHES: readonly string[] = [

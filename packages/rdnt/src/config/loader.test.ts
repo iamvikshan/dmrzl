@@ -346,10 +346,22 @@ gitlab:
       BOT_BRANCH_DEFAULTS.some((p) => matchBranchPattern("release-1.0", p)),
     ).toBe(false)
     expect(
+      BOT_BRANCH_DEFAULTS.some((p) => matchBranchPattern("release-2-beta", p)),
+    ).toBe(false)
+    expect(
+      BOT_BRANCH_DEFAULTS.some((p) => matchBranchPattern("Release-2-beta", p)),
+    ).toBe(false)
+    expect(
+      BOT_BRANCH_DEFAULTS.some((p) => matchBranchPattern("RELEASE-2-beta", p)),
+    ).toBe(false)
+    expect(
       BOT_BRANCH_DEFAULTS.some((p) => matchBranchPattern("123-fix", p)),
     ).toBe(true)
     expect(
       BOT_BRANCH_DEFAULTS.some((p) => matchBranchPattern("JIRA-42", p)),
+    ).toBe(true)
+    expect(
+      BOT_BRANCH_DEFAULTS.some((p) => matchBranchPattern("PROJ-42-auth", p)),
     ).toBe(true)
   })
 })
