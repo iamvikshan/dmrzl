@@ -22,8 +22,8 @@ export const BOT_BRANCH_DEFAULTS: readonly string[] = [
   "temp-*",
   "wip-*",
   "draft-*",
-  "^\\d+-*",
-  "^[a-zA-Z]+-\\d+",
+  "^\\d+-",
+  "^(?![rR][eE][lL][eE][aA][sS][eE]-)[a-zA-Z]+-\\d+(?:-|$)",
 ]
 
 export const PROTECTED_BRANCHES: readonly string[] = [
@@ -114,7 +114,7 @@ export const BotBranchConfigSchema = z.object({
           message: "invalid branch pattern regex",
         }),
     )
-    .default([]),
+    .default([...BOT_BRANCH_DEFAULTS]),
 })
 
 export const BranchConfigSchema = z.object({

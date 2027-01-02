@@ -7,6 +7,7 @@ import { loadConfig, parseYamlConfig } from "./loader"
 import type { ScopedLogger } from "./logger"
 import {
   BOT_BRANCH_DEFAULTS,
+  ConfigSchema,
   getDefaultConfig,
   matchBranchPattern,
 } from "./schema"
@@ -320,5 +321,47 @@ gitlab:
         logger,
       }),
     ).toThrow("missing GitHub token")
+  })
+
+  it("inherits BOT_BRANCH_DEFAULTS when botBranches omits patterns", () => {
+    const parsed = ConfigSchema.parse({
+      github: {
+        enabled: true,
+        sync: {
+          ...getDefaultConfig().github.sync,
+          branches: {
+            enabled: true,
+            protected: true,
+            pattern: "*",
+            botBranches: { strategy: "skip" },
+          },
+        },
+      },
+      gitlab: { enabled: false },
+    })
+    expect(parsed.github.sync?.branches.botBranches?.patterns).toEqual([
+      ...BOT_BRANCH_DEFAULTS,
+    ])
+    expect(
+      BOT_BRANCH_DEFAULTS.some((p) => matchBranchPattern("release-1.0", p)),
+    ).toBe(false)
+    expect(
+      BOT_BRANCH_DEFAULTS.some((p) => matchBranchPattern("release-2-beta", p)),
+    ).toBe(false)
+    expect(
+      BOT_BRANCH_DEFAULTS.some((p) => matchBranchPattern("Release-2-beta", p)),
+    ).toBe(false)
+    expect(
+      BOT_BRANCH_DEFAULTS.some((p) => matchBranchPattern("RELEASE-2-beta", p)),
+    ).toBe(false)
+    expect(
+      BOT_BRANCH_DEFAULTS.some((p) => matchBranchPattern("123-fix", p)),
+    ).toBe(true)
+    expect(
+      BOT_BRANCH_DEFAULTS.some((p) => matchBranchPattern("JIRA-42", p)),
+    ).toBe(true)
+    expect(
+      BOT_BRANCH_DEFAULTS.some((p) => matchBranchPattern("PROJ-42-auth", p)),
+    ).toBe(true)
   })
 })

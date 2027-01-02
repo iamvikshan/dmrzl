@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it } from "bun:test"
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import {
+  chmodSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -345,5 +351,151 @@ describe("syncBranches", () => {
     expect(res.skipped).toBe(0)
     expect(res.errors.length).toBe(1)
     expect(res.errors[0]).toContain("exit code 128")
+  })
+
+  it("skips pushing bot branches under delete-orphaned while updating protected main via fast-forward", async () => {
+    const env = cleanGitEnv()
+    const sourceBare = makeTempDir("rdnt-src-prot-")
+    const targetBare = makeTempDir("rdnt-tgt-prot-")
+    const work = makeTempDir("rdnt-work-prot-")
+    const syncWork = makeTempDir("rdnt-sync-prot-")
+
+    await execGit(["init", "--bare", "-q"], { cwd: sourceBare, env })
+    await execGit(["init", "--bare", "-q"], { cwd: targetBare, env })
+    await execGit(["init", "-q"], { cwd: syncWork, env })
+
+    await execGit(["init", "-q", "-b", "main"], { cwd: work, env })
+    await execGit(["config", "user.email", "test@example.com"], {
+      cwd: work,
+      env,
+    })
+    await execGit(["config", "user.name", "Test"], { cwd: work, env })
+    writeFileSync(join(work, "a.txt"), "v1\n")
+    await execGit(["add", "a.txt"], { cwd: work, env })
+    await execGit(["commit", "-q", "-m", "v1"], { cwd: work, env })
+    const v1Sha = (
+      await execGit(["rev-parse", "HEAD"], { cwd: work, env })
+    ).stdout.trim()
+    await execGit(["push", targetBare, "HEAD:refs/heads/main"], {
+      cwd: work,
+      env,
+    })
+    await execGit(["push", targetBare, "HEAD:refs/heads/renovate/old"], {
+      cwd: work,
+      env,
+    })
+
+    // advance main and create an open renovate/* branch on source
+    writeFileSync(join(work, "a.txt"), "v2\n")
+    await execGit(["commit", "-q", "-am", "v2"], { cwd: work, env })
+    const v2Sha = (
+      await execGit(["rev-parse", "HEAD"], { cwd: work, env })
+    ).stdout.trim()
+    await execGit(["push", sourceBare, "HEAD:refs/heads/main"], {
+      cwd: work,
+      env,
+    })
+    await execGit(["push", sourceBare, "HEAD:refs/heads/renovate/open"], {
+      cwd: work,
+      env,
+    })
+
+    const fakeBin = makeTempDir("rdnt-push-log-")
+    const pushLog = join(fakeBin, "push.log")
+    const realGit = Bun.which("git")
+    if (!realGit) throw new Error("git binary not found")
+    const wrapper = join(fakeBin, "git")
+    writeFileSync(
+      wrapper,
+      `#!/bin/sh\nif [ "$1" = "push" ]; then\n  printf '%s\n' "$*" >> "${pushLog}"\nfi\nexec "${realGit}" "$@"\n`,
+      "utf8",
+    )
+    chmodSync(wrapper, 0o755)
+
+    const res = await syncBranches({
+      sourceClient: stubClient("github", [
+        { name: "main", sha: v2Sha, protected: true },
+        { name: "renovate/open", sha: v2Sha, protected: false },
+      ]),
+      targetClient: stubClient("gitlab", [
+        { name: "main", sha: v1Sha, protected: true },
+        { name: "renovate/old", sha: v1Sha, protected: false },
+      ]),
+      sourceRemoteUrl: sourceBare,
+      targetRemoteUrl: targetBare,
+      config: {
+        enabled: true,
+        protected: true,
+        pattern: "*",
+        botBranches: {
+          strategy: "delete-orphaned",
+          patterns: ["renovate/*", "*"],
+        },
+      },
+      cwd: syncWork,
+      gitEnv: { ...env, PATH: `${fakeBin}:${env.PATH ?? ""}` },
+    })
+
+    const pushCalls = readFileSync(pushLog, "utf8").trim().split("\n")
+    const mainPush = pushCalls.find((line) =>
+      line.includes("refs/remotes/rdnt-source/main:refs/heads/main"),
+    )
+    const deletePush = pushCalls.find((line) =>
+      line.includes(":refs/heads/renovate/old"),
+    )
+    expect(mainPush).toBeDefined()
+    expect(mainPush).not.toContain("--force-with-lease")
+    expect(mainPush).not.toContain("--force")
+    expect(deletePush).toBeDefined()
+    expect(deletePush).toContain("--force-with-lease=")
+
+    expect(res.updated).toBe(1)
+    expect(res.created).toBe(0)
+    expect(res.skipped).toBe(1)
+    expect(res.deleted).toBe(1)
+    expect(res.errors).toEqual([])
+    const targetMain = (
+      await execGit(["rev-parse", "refs/heads/main"], { cwd: targetBare, env })
+    ).stdout.trim()
+    expect(targetMain).toBe(v2Sha)
+    const targetRefs = (
+      await execGit(["for-each-ref", "--format=%(refname:short)"], {
+        cwd: targetBare,
+        env,
+      })
+    ).stdout
+      .trim()
+      .split("\n")
+    expect(targetRefs).toEqual(["main"])
+  })
+
+  it("skips protected target branch when config.protected is false", async () => {
+    const env = cleanGitEnv()
+    const sourceBare = makeTempDir("rdnt-src-prot-off-")
+    const targetBare = makeTempDir("rdnt-tgt-prot-off-")
+    const syncWork = makeTempDir("rdnt-sync-prot-off-")
+
+    await execGit(["init", "--bare", "-q"], { cwd: sourceBare, env })
+    await execGit(["init", "--bare", "-q"], { cwd: targetBare, env })
+    await execGit(["init", "-q"], { cwd: syncWork, env })
+
+    const res = await syncBranches({
+      sourceClient: stubClient("github", [
+        { name: "main", sha: "2222222", protected: false },
+      ]),
+      targetClient: stubClient("gitlab", [
+        { name: "main", sha: "1111111", protected: true },
+      ]),
+      sourceRemoteUrl: sourceBare,
+      targetRemoteUrl: targetBare,
+      config: { enabled: true, protected: false, pattern: "*" },
+      cwd: syncWork,
+      gitEnv: env,
+      dryRun: true,
+    })
+
+    expect(res.updated).toBe(0)
+    expect(res.skipped).toBe(1)
+    expect(res.errors).toEqual([])
   })
 })

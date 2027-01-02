@@ -7,7 +7,7 @@ import type { Branch, BranchConfig, SyncClient } from "#types/rdnt"
 
 import { buildGitAuthEnv, execGit } from "../config/git"
 import type { ScopedLogger } from "../config/logger"
-import { matchBranchPattern } from "../config/schema"
+import { matchBranchPattern, PROTECTED_BRANCHES } from "../config/schema"
 import { emptyStepResult, type SyncStepResult } from "./types"
 
 export type BranchSyncOptions = {
@@ -34,6 +34,7 @@ type PushContext = {
 }
 
 function isBotBranch(name: string, config: BranchConfig): boolean {
+  if (PROTECTED_BRANCHES.includes(name)) return false
   const patterns = config.botBranches?.patterns ?? []
   return patterns.some((pattern) => matchBranchPattern(name, pattern))
 }
@@ -46,7 +47,11 @@ function isNonFastForwardRejection(message: string): boolean {
   return /\[rejected\].*(?:non-fast-forward|fetch first)/i.test(message)
 }
 
-function shouldUseForceWithLease(ctx: PushContext): boolean {
+function shouldUseForceWithLease(
+  ctx: PushContext,
+  existing: Branch | undefined,
+): boolean {
+  if (existing?.protected) return false
   return (
     ctx.options.config.historySync?.enabled !== false ||
     ctx.historyStrategy === "force-match"
@@ -112,7 +117,9 @@ async function executeBranchPush(
   result: SyncStepResult,
 ): Promise<void> {
   const { options, baseEnv, targetAuthEnv, secrets } = ctx
-  const useForceWithLease = Boolean(existing && shouldUseForceWithLease(ctx))
+  const useForceWithLease = Boolean(
+    existing && shouldUseForceWithLease(ctx, existing),
+  )
   const refSpec = `refs/remotes/rdnt-source/${branchName}:refs/heads/${branchName}`
   const args =
     useForceWithLease && existing
@@ -136,8 +143,11 @@ async function executeBranchPush(
     const message =
       pushError instanceof Error ? pushError.message : String(pushError)
     if (existing && !useForceWithLease && isNonFastForwardRejection(message)) {
+      const reason = existing.protected
+        ? "protected target branch"
+        : "historySync disabled"
       options.logger?.warning(
-        `skipping non-fast-forward update for "${branchName}" (historySync disabled): ${message}`,
+        `skipping non-fast-forward update for "${branchName}" (${reason}): ${message}`,
       )
       result.skipped += 1
       return
@@ -155,14 +165,13 @@ async function pushOneBranch(
   result: SyncStepResult,
 ): Promise<void> {
   const { options, botStrategy } = ctx
-  if (
-    (isBotBranch(branch.name, options.config) && botStrategy === "skip") ||
-    existing?.sha === branch.sha
-  ) {
+  const skipBot =
+    isBotBranch(branch.name, options.config) && botStrategy !== "sync"
+  if (skipBot || existing?.sha === branch.sha) {
     result.skipped += 1
     return
   }
-  if (existing?.protected) {
+  if (existing?.protected && !options.config.protected) {
     options.logger?.warning(`skipping protected target branch "${branch.name}"`)
     result.skipped += 1
     return
