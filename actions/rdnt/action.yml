@@ -10,9 +10,10 @@ inputs:
     description: GitLab token for API and git operations
     required: true
   CONFIG_PATH:
-    description: Path to sync-config.yml
+    description:
+      Path to sync-config.yml (defaults to .github/sync-config.yml when empty)
     required: false
-    default: .github/sync-config.yml
+    default: ""
   SYNC_DIRECTION:
     description: Sync direction (github-to-gitlab, gitlab-to-github, or both)
     required: false

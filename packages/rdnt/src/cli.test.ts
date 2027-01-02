@@ -138,4 +138,23 @@ describe("rdnt CLI", () => {
       rmSync(dir, { recursive: true, force: true })
     }
   })
+
+  it("falls back to loader defaults when CONFIG_PATH is empty and default file is absent", async () => {
+    const dir = makeTempDir("rdnt-cli-empty-cfg-")
+    const prevCwd = process.cwd()
+    try {
+      process.chdir(dir)
+      expect(
+        await runCli(["check"], {
+          CONFIG_PATH: "",
+          GH_TOKEN: "ghp_test",
+          GITLAB_TOKEN: "glpat_test",
+          GITHUB_REPOSITORY: "octo/demo",
+        }),
+      ).toBe(0)
+    } finally {
+      process.chdir(prevCwd)
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
 })
