@@ -32,6 +32,7 @@ type GhRepoQuery = {
     description: string | null
     isPrivate: boolean
     url: string
+    defaultBranchRef?: { name: string } | null
   } | null
 }
 
@@ -248,6 +249,7 @@ export class GitHubClient implements SyncClient {
           description
           isPrivate
           url
+          defaultBranchRef { name }
         }
       }`,
       { owner: this.repo.owner, repo: this.repo.repo },
@@ -258,7 +260,13 @@ export class GitHubClient implements SyncClient {
         `GitHub repository ${this.repo.owner}/${this.repo.repo} not found; verify owner, repo, and token access.`,
       )
     }
-    return { ...this.repo, description: info.description, url: info.url }
+    const defaultBranch = info.defaultBranchRef?.name
+    return {
+      ...this.repo,
+      description: info.description,
+      url: info.url,
+      ...(defaultBranch ? { defaultBranch } : {}),
+    }
   }
 
   async getVisibility(): Promise<Visibility> {

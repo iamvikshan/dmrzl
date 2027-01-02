@@ -90,6 +90,7 @@ const CommentSyncSchema = z.object({
   attribution: CommentAttributionSchema.default(DEFAULT_COMMENT_ATTRIBUTION),
   handleUpdates: z.boolean().default(true),
   preserveFormatting: z.boolean().default(true),
+  // pending implementation — tracked in PR 4 (feat/rdnt-cli-and-action); currently treated identically to false
   syncReplies: z.boolean().default(true),
 })
 
@@ -150,6 +151,14 @@ export const IssueConfigSchema = z.object({
   comments: CommentSyncSchema.default(DEFAULT_COMMENT_SYNC),
 })
 
+export const DEFAULT_LATEST_RELEASE_STRATEGY = "point-to-latest" as const
+
+const validatedPattern = z
+  .string()
+  .refine((pattern) => validateBranchPattern(pattern).ok, {
+    message: "invalid branch pattern regex",
+  })
+
 export const ReleaseConfigSchema = z.object({
   enabled: z.boolean(),
   divergentCommitStrategy: z
@@ -157,10 +166,10 @@ export const ReleaseConfigSchema = z.object({
     .default("skip"),
   latestReleaseStrategy: z
     .enum(["skip", "point-to-latest", "create-anyway"])
-    .default("point-to-latest"),
+    .default(DEFAULT_LATEST_RELEASE_STRATEGY),
   skipDrafts: z.boolean().default(true),
   skipPreReleases: z.boolean().default(false),
-  pattern: z.string().default("*"),
+  pattern: validatedPattern.default("*"),
   includeAssets: z.boolean().default(true),
 })
 
@@ -169,7 +178,7 @@ export const TagConfigSchema = z.object({
   divergentCommitStrategy: z
     .enum(["skip", "create-anyway", "point-to-latest"])
     .default("skip"),
-  pattern: z.string().default("*"),
+  pattern: validatedPattern.default("*"),
 })
 
 export const SyncConfigSchema = z.object({

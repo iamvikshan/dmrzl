@@ -7,6 +7,7 @@ export type Repository = {
   repo: string
   description?: string | null
   url?: string
+  defaultBranch?: string | undefined
 }
 
 export type Comment = {
